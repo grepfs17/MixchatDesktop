@@ -22,13 +22,13 @@
   max-width: min(340px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow-y: auto;
-  padding: 6px;
+  padding: 8px;
   background: var(--color-bg-secondary, #141417);
-  border: 1px solid var(--color-border-medium, #2a2a32);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  border: 1px solid color-mix(in srgb, var(--color-text-primary, #f1f5f9) 8%, transparent);
+  border-radius: var(--radius-xl, 0);
+  box-shadow: var(--shadow-lg, 0 20px 25px -5px rgba(0, 0, 0, 0.5));
   color: var(--color-text-primary, #f1f5f9);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--font-ui, "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
   font-size: 13px;
   line-height: 1.4;
   user-select: none;
@@ -38,18 +38,21 @@
   align-items: center;
   gap: 28px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-md, 0);
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: default;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.12s ease;
 }
 .mxc-menu-item:hover,
 .mxc-menu-item:focus-visible {
   background: var(--color-bg-hover, #292930);
+  color: var(--color-text-white, #fff);
+  box-shadow: inset 3px 0 0 var(--color-accent, #9e4073);
   outline: none;
 }
 .mxc-menu-label {
@@ -61,12 +64,12 @@
 }
 .mxc-menu-shortcut {
   flex: 0 0 auto;
-  color: var(--color-text-secondary, #8b8b95);
+  color: var(--color-text-secondary, #94a3b8);
   font-size: 12px;
 }
 .mxc-menu-sep {
   height: 1px;
-  margin: 5px 8px;
+  margin: 5px 0;
   background: var(--color-border-medium, #2a2a32);
 }
 `;

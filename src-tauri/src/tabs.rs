@@ -27,6 +27,8 @@ pub struct Tabs {
     main_taken: AtomicBool,
     next_window: AtomicU64,
     next_tab: AtomicU64,
+    /// Last palette reported by a content page, replayed into every strip.
+    theme: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Default)]
@@ -75,6 +77,7 @@ impl Tabs {
             main_taken: AtomicBool::new(false),
             next_window: AtomicU64::new(0),
             next_tab: AtomicU64::new(0),
+            theme: Mutex::new(HashMap::new()),
         }
     }
 
@@ -160,6 +163,20 @@ impl Tabs {
             labels.insert(0, main);
         }
         labels
+    }
+
+    fn set_theme(&self, theme: HashMap<String, String>) {
+        *self
+            .theme
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = theme;
+    }
+
+    fn theme(&self) -> HashMap<String, String> {
+        self.theme
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
     }
 
     fn webview_label(&self, window: &str, tab_id: &str) -> Option<String> {
@@ -532,6 +549,53 @@ window.addEventListener('keydown', (event) => {
   document.addEventListener('DOMContentLoaded', report);
   setInterval(report, 1500);
   report();
+})();
+(function () {
+  // The tab strip is a separate webview, so it cannot inherit the page's CSS
+  // variables. Report the palette Mixchat applies to the root element and watch
+  // for theme changes (inline style and the data-theme attribute).
+  const KEYS = [
+    '--color-bg-primary',
+    '--color-bg-secondary',
+    '--color-bg-tertiary',
+    '--color-bg-hover',
+    '--color-border-medium',
+    '--color-text-primary',
+    '--color-text-secondary',
+    '--color-accent',
+    '--color-favorite'
+  ];
+  const invoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+  if (!invoke) return;
+  let last = '';
+  function report() {
+    const style = getComputedStyle(document.documentElement);
+    const theme = {};
+    let found = false;
+    for (const key of KEYS) {
+      const value = style.getPropertyValue(key).trim();
+      if (!value) continue;
+      theme[key] = value;
+      found = true;
+    }
+    if (!found) return;
+    const json = JSON.stringify(theme);
+    if (json === last) return;
+    last = json;
+    invoke('shell_theme', { theme }).catch(() => {});
+  }
+  function watch() {
+    report();
+    new MutationObserver(report).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style', 'data-theme']
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', watch, { once: true });
+  } else {
+    watch();
+  }
 })();"#,
         "\n",
         include_str!("downloads_ui.js"),
@@ -1303,11 +1367,83 @@ pub(crate) fn tab_strip_response(
     }
 }
 
+/// Allow only the variables the tab strip consumes, with short, printable
+/// values, so a page cannot push arbitrary CSS into the shell webview.
+fn sanitize_theme(theme: HashMap<String, String>) -> HashMap<String, String> {
+    const ALLOWED: [&str; 9] = [
+        "--color-bg-primary",
+        "--color-bg-secondary",
+        "--color-bg-tertiary",
+        "--color-bg-hover",
+        "--color-border-medium",
+        "--color-text-primary",
+        "--color-text-secondary",
+        "--color-accent",
+        "--color-favorite",
+    ];
+    theme
+        .into_iter()
+        .filter(|(key, value)| {
+            ALLOWED.contains(&key.as_str())
+                && !value.is_empty()
+                && value.len() <= 64
+                && !value.chars().any(char::is_control)
+        })
+        .collect()
+}
+
+/// Push the cached palette into one strip webview.
+fn apply_theme<R: Runtime>(app: &AppHandle<R>, strip_label: &str) {
+    let Some(manager) = tabs(app) else {
+        return;
+    };
+    let theme = manager.theme();
+    if theme.is_empty() {
+        return;
+    }
+    let Some(strip) = app.get_webview(strip_label) else {
+        return;
+    };
+    let Ok(json) = serde_json::to_string(&theme) else {
+        return;
+    };
+    let _ = strip.eval(format!(
+        "window.__MIXCHAT_TABS__&&window.__MIXCHAT_TABS__.applyTheme({json});"
+    ));
+}
+
+fn broadcast_theme<R: Runtime>(app: &AppHandle<R>) {
+    let Some(manager) = tabs(app) else {
+        return;
+    };
+    for window in manager.workspace_labels() {
+        apply_theme(app, &strip_label(&window));
+    }
+}
+
+/// Palette reported by a content page after Mixchat applies a theme. The tab
+/// strip lives in its own webview and cannot inherit the page's CSS variables,
+/// so the values are relayed through the shell.
+#[tauri::command]
+pub fn shell_theme<R: Runtime>(app: AppHandle<R>, theme: HashMap<String, String>) {
+    let Some(manager) = tabs(&app) else {
+        return;
+    };
+    let theme = sanitize_theme(theme);
+    if theme.is_empty() {
+        return;
+    }
+    manager.set_theme(theme);
+    broadcast_theme(&app);
+}
+
 #[tauri::command]
 pub fn tabs_ready<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) {
     if let Some(window) = window_for_webview(&app, webview.label()) {
         sync_workspace(&app, &window);
     }
+    // A reloaded strip starts from the default palette, so replay the theme.
+    apply_theme(&app, webview.label());
 }
 
 #[tauri::command]
@@ -1380,10 +1516,10 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0b0b; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--color-bg-primary, #0c0c0e); }
   body {
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    color: #e5e5e5;
+    font-family: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--color-text-primary, #f1f5f9);
     user-select: none;
   }
   #strip {
@@ -1392,8 +1528,8 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     gap: 4px;
     height: 100%;
     padding: 4px 6px;
-    background: #0b0b0b;
-    border-bottom: 1px solid #262626;
+    background: var(--color-bg-primary, #0c0c0e);
+    border-bottom: 1px solid var(--color-border-medium, #2a2a32);
   }
   #tabs {
     display: flex;
@@ -1415,17 +1551,18 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     height: 28px;
     padding: 0 4px 0 10px;
     border: 1px solid transparent;
-    border-radius: 6px;
-    background: #121212;
-    color: #a3a3a3;
+    border-radius: 0;
+    background: var(--color-bg-secondary, #141417);
+    color: var(--color-text-secondary, #94a3b8);
     cursor: default;
     overflow: hidden;
   }
-  .tab:hover { background: #181818; color: #d4d4d4; }
+  .tab:hover { background: var(--color-bg-tertiary, #1e1e23); color: var(--color-text-primary, #f1f5f9); }
   .tab.active {
-    background: #1e1e1e;
-    border-color: #2e2e2e;
-    color: #f5f5f5;
+    background: var(--color-bg-tertiary, #1e1e23);
+    border-color: var(--color-border-medium, #2a2a32);
+    color: var(--color-text-primary, #f1f5f9);
+    box-shadow: inset 0 -2px 0 var(--color-accent, #9e4073);
   }
   .tab .title {
     flex: 1;
@@ -1445,17 +1582,17 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     height: 22px;
     padding: 0;
     border: 0;
-    border-radius: 4px;
+    border-radius: 0;
     background: transparent;
     color: inherit;
     cursor: pointer;
     opacity: 0.55;
   }
   .tab:hover .icon, .tab.active .icon, .tab.muted .icon { opacity: 1; }
-  .icon:hover { background: rgba(255, 255, 255, 0.08); }
+  .icon:hover { background: var(--color-bg-hover, #292930); }
   .tab .close { visibility: hidden; }
   .tab:hover .close, .tab.active .close { visibility: visible; }
-  .tab .mute[data-muted="true"] { color: #fbbf24; }
+  .tab .mute[data-muted="true"] { color: var(--color-favorite, #fbbf24); }
   .bar-button {
     display: inline-flex;
     align-items: center;
@@ -1465,14 +1602,14 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     height: 28px;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 0;
     background: transparent;
-    color: #a3a3a3;
+    color: var(--color-text-secondary, #94a3b8);
     cursor: pointer;
   }
-  .bar-button:hover { background: #181818; color: #f5f5f5; }
+  .bar-button:hover { background: var(--color-bg-hover, #292930); color: var(--color-text-primary, #f1f5f9); }
   .tab:focus-visible, .icon:focus-visible, .bar-button:focus-visible {
-    outline: 2px solid #818cf8;
+    outline: 2px solid var(--color-accent, #9e4073);
     outline-offset: 1px;
   }
   svg { display: block; width: 14px; height: 14px; }
@@ -1513,6 +1650,13 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     el.setAttribute('aria-label', label);
     el.innerHTML = markup;
     return el;
+  }
+
+  function applyTheme(theme) {
+    const root = document.documentElement;
+    for (const key of Object.keys(theme || {})) {
+      root.style.setProperty(key, theme[key]);
+    }
   }
 
   function render(next) {
@@ -1617,7 +1761,7 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     }
   }
 
-  window.__MIXCHAT_TABS__ = { render };
+  window.__MIXCHAT_TABS__ = { render, applyTheme };
 
   document.getElementById('menu-button').addEventListener('click', () => invoke('show_menu'));
   document.getElementById('add-tab').addEventListener('click', () => invoke('tabs_new'));
@@ -1673,6 +1817,24 @@ mod tests {
         assert_eq!(clean_title("\u{202e}spoiled"), "spoiled");
         assert_eq!(clean_title("   "), "Mixchat");
         assert_eq!(clean_title(&"a".repeat(200)).len(), MAX_TITLE);
+    }
+
+    #[test]
+    fn sanitize_theme_drops_unknown_keys_and_unsafe_values() {
+        let mut theme = HashMap::new();
+        theme.insert("--color-bg-primary".to_string(), "#0c0c0e".to_string());
+        theme.insert("--color-accent".to_string(), "#9e4073".to_string());
+        theme.insert("--font-ui".to_string(), "system-ui".to_string());
+        theme.insert(
+            "--color-text-primary".to_string(),
+            "red\nbody{}".to_string(),
+        );
+        theme.insert("--color-bg-secondary".to_string(), "x".repeat(65));
+
+        let clean = sanitize_theme(theme);
+        assert_eq!(clean.len(), 2);
+        assert_eq!(clean["--color-bg-primary"], "#0c0c0e");
+        assert_eq!(clean["--color-accent"], "#9e4073");
     }
 
     #[test]

@@ -49,6 +49,7 @@ pub fn run() {
             downloads::download_dismiss,
             downloads::download_reveal,
             tabs::tabs_ready,
+            tabs::shell_theme,
             tabs::tabs_select,
             tabs::tabs_close,
             tabs::tabs_new,
@@ -319,9 +320,9 @@ fn about_html(version: &str) -> String {
   body {{
     margin: 0;
     padding: 28px 28px 24px;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    background: #0a0a0a;
-    color: #e5e5e5;
+    font-family: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: #0c0c0e;
+    color: #f1f5f9;
     line-height: 1.5;
   }}
   h1 {{
@@ -332,12 +333,12 @@ fn about_html(version: &str) -> String {
   }}
   .version {{
     margin: 4px 0 0;
-    color: #a3a3a3;
+    color: #94a3b8;
     font-size: 0.95rem;
   }}
   .desc {{
     margin: 16px 0 20px;
-    color: #a3a3a3;
+    color: #94a3b8;
     font-size: 0.9rem;
   }}
   ul {{
@@ -348,19 +349,19 @@ fn about_html(version: &str) -> String {
   li {{ margin: 0; }}
   a {{
     display: block;
-    padding: 9px 12px;
+    padding: 8px 12px;
     margin: 0 -12px;
-    border-radius: 8px;
-    color: #7dd3fc;
+    border-radius: 0;
+    color: #6366f1;
     text-decoration: none;
     font-size: 0.95rem;
   }}
-  a:hover {{ background: #171717; text-decoration: underline; }}
+  a:hover {{ background: #1e1e23; color: #f1f5f9; }}
   .meta {{
     margin-top: 22px;
     padding-top: 14px;
-    border-top: 1px solid #262626;
-    color: #737373;
+    border-top: 1px solid #2a2a32;
+    color: #64748b;
     font-size: 0.8rem;
   }}
 </style>
