@@ -600,6 +600,8 @@ window.addEventListener('keydown', (event) => {
         "\n",
         include_str!("downloads_ui.js"),
         "\n",
+        include_str!("resize_ui.js"),
+        "\n",
         include_str!("menu_ui.js"),
     )
     .to_string()
@@ -770,19 +772,30 @@ fn report_failure<R: Runtime>(app: &AppHandle<R>, message: &str) {
 fn build_window<R: Runtime>(app: &AppHandle<R>, target: Option<String>) -> Result<(), String> {
     let manager = tabs(app).ok_or_else(|| "tabs state is not ready".to_string())?;
     let window_label = manager.allocate_window_label();
-    let window = match Window::builder(app, &window_label)
+    let builder = Window::builder(app, &window_label)
         .title("Mixchat")
         .theme(Some(tauri::Theme::Dark))
         .inner_size(1600.0, 900.0)
-        .min_inner_size(900.0, 600.0)
-        .build()
-    {
+        .min_inner_size(900.0, 600.0);
+    // The custom tab strip doubles as the title bar. macOS keeps its traffic
+    // lights over the strip, Windows and Linux drop the OS frame entirely.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    let window = match builder.build() {
         Ok(window) => window,
         Err(error) => {
             manager.release_window_label(&window_label);
             return Err(error.to_string());
         }
     };
+    // The builder hint alone does not stick on Linux, so re-assert it on the
+    // live window before the strip and content are added.
+    #[cfg(not(target_os = "macos"))]
+    let _ = window.set_decorations(false);
 
     let tab_id = manager.allocate_tab_id();
     let webview = content_label(&window_label, &tab_id);
@@ -859,6 +872,7 @@ fn layout_workspace<R: Runtime>(app: &AppHandle<R>, window_label: &str) {
         let _ = strip.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = strip.set_size(LogicalSize::new(width, TAB_BAR_HEIGHT));
     }
+    push_maximized(app, window_label);
     let Some(manager) = tabs(app) else {
         return;
     };
@@ -1437,10 +1451,70 @@ pub fn shell_theme<R: Runtime>(app: AppHandle<R>, theme: HashMap<String, String>
     broadcast_theme(&app);
 }
 
+/// Push the maximize state so the strip can swap its maximize/restore glyph.
+fn push_maximized<R: Runtime>(app: &AppHandle<R>, window_label: &str) {
+    let Some(window) = app.get_window(window_label) else {
+        return;
+    };
+    let Some(strip) = app.get_webview(&strip_label(window_label)) else {
+        return;
+    };
+    let maximized = window.is_maximized().unwrap_or(false);
+    let _ = strip.eval(format!(
+        "window.__MIXCHAT_TABS__&&window.__MIXCHAT_TABS__.setMaximized({maximized});"
+    ));
+}
+
+#[tauri::command]
+pub fn window_start_drag<R: Runtime>(webview: Webview<R>) {
+    let _ = webview.window().start_dragging();
+}
+
+#[tauri::command]
+pub fn window_start_resize<R: Runtime>(webview: Webview<R>, direction: String) {
+    use tauri_runtime::ResizeDirection;
+    let direction = match direction.as_str() {
+        "n" => ResizeDirection::North,
+        "ne" => ResizeDirection::NorthEast,
+        "e" => ResizeDirection::East,
+        "se" => ResizeDirection::SouthEast,
+        "s" => ResizeDirection::South,
+        "sw" => ResizeDirection::SouthWest,
+        "w" => ResizeDirection::West,
+        "nw" => ResizeDirection::NorthWest,
+        _ => return,
+    };
+    let _ = webview.window().start_resize_dragging(direction);
+}
+
+#[tauri::command]
+pub fn window_minimize<R: Runtime>(webview: Webview<R>) {
+    let _ = webview.window().minimize();
+}
+
+#[tauri::command]
+pub fn window_toggle_maximize<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) {
+    let window = webview.window();
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    } else {
+        let _ = window.maximize();
+    }
+    if let Some(label) = window_for_webview(&app, webview.label()) {
+        push_maximized(&app, &label);
+    }
+}
+
+#[tauri::command]
+pub fn window_close<R: Runtime>(webview: Webview<R>) {
+    let _ = webview.window().close();
+}
+
 #[tauri::command]
 pub fn tabs_ready<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) {
     if let Some(window) = window_for_webview(&app, webview.label()) {
         sync_workspace(&app, &window);
+        push_maximized(&app, &window);
     }
     // A reloaded strip starts from the default palette, so replay the theme.
     apply_theme(&app, webview.label());
@@ -1612,11 +1686,34 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     outline: 2px solid var(--color-accent, #9e4073);
     outline-offset: 1px;
   }
+  #window-controls {
+    display: flex;
+    align-items: center;
+    margin-left: 4px;
+    padding-left: 4px;
+    border-left: 1px solid var(--color-border-medium, #2a2a32);
+  }
+  .win-button { width: 30px; }
+  .win-button.close:hover { background: #e81123; color: #fff; }
+  .win-button .restore { display: none; }
+  .win-button[data-maximized="true"] .maximize { display: none; }
+  .win-button[data-maximized="true"] .restore { display: block; }
+  .resize-zone { position: fixed; z-index: 10; }
+  #resize-top { top: 0; left: 0; right: 0; height: 4px; cursor: ns-resize; }
+  #resize-nw, #resize-ne { top: 0; width: 8px; height: 8px; }
+  #resize-nw { left: 0; cursor: nwse-resize; }
+  #resize-ne { right: 0; cursor: nesw-resize; }
+  :root[data-os="mac"] #strip { padding-left: 82px; }
+  :root[data-os="mac"] #window-controls { display: none; }
+  :root[data-os="mac"] .resize-zone { display: none; }
   svg { display: block; width: 14px; height: 14px; }
 </style>
 </head>
 <body>
 <div id="strip">
+  <div id="resize-top" class="resize-zone" data-resize="n" aria-hidden="true"></div>
+  <div id="resize-nw" class="resize-zone" data-resize="nw" aria-hidden="true"></div>
+  <div id="resize-ne" class="resize-zone" data-resize="ne" aria-hidden="true"></div>
   <button id="menu-button" class="bar-button" type="button" title="Menu" aria-label="Menu">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></svg>
   </button>
@@ -1628,6 +1725,18 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
   <button id="new-window" class="bar-button" type="button" title="New window (Ctrl+N)" aria-label="New window">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="9" height="9" rx="1.5"/><path d="M5 4V2.5h9V11h-1.5"/></svg>
   </button>
+  <div id="window-controls">
+    <button id="win-min" class="bar-button win-button" type="button" title="Minimize" aria-label="Minimize">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M3 8.5h10"/></svg>
+    </button>
+    <button id="win-max" class="bar-button win-button" type="button" title="Maximize" aria-label="Maximize">
+      <svg class="maximize" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3.5" y="3.5" width="9" height="9"/></svg>
+      <svg class="restore" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3" y="5" width="8" height="8"/><path d="M5.5 5V3h7.5v7.5h-2"/></svg>
+    </button>
+    <button id="win-close" class="bar-button win-button close" type="button" title="Close" aria-label="Close">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+    </button>
+  </div>
 </div>
 <script>
 (function () {
@@ -1641,6 +1750,10 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     close: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
   };
   let current = { tabs: [], active: '' };
+  const stripEl = document.getElementById('strip');
+  const winMax = document.getElementById('win-max');
+  const isMac = /Macintosh/.test(navigator.userAgent);
+  if (isMac) document.documentElement.dataset.os = 'mac';
 
   function button(className, label, markup) {
     const el = document.createElement('button');
@@ -1657,6 +1770,13 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     for (const key of Object.keys(theme || {})) {
       root.style.setProperty(key, theme[key]);
     }
+  }
+
+  function setMaximized(maximized) {
+    winMax.dataset.maximized = maximized ? 'true' : 'false';
+    const label = maximized ? 'Restore' : 'Maximize';
+    winMax.title = label;
+    winMax.setAttribute('aria-label', label);
   }
 
   function render(next) {
@@ -1761,7 +1881,48 @@ const TAB_STRIP_HTML: &str = r#"<!doctype html>
     }
   }
 
-  window.__MIXCHAT_TABS__ = { render, applyTheme };
+  window.__MIXCHAT_TABS__ = { render, applyTheme, setMaximized };
+
+  // The empty part of the strip works like a title bar. Tabs and buttons keep
+  // their own clicks. Moving the pointer starts a window drag, while a second
+  // press without movement toggles maximize.
+  function onBar(event) {
+    const target = event.target;
+    return !(target instanceof Element && target.closest('button, .tab'));
+  }
+  let dragOrigin = null;
+  stripEl.addEventListener('mousedown', (event) => {
+    if (event.button !== 0 || !onBar(event)) return;
+    if (event.detail === 2) {
+      invoke('window_toggle_maximize');
+      return;
+    }
+    dragOrigin = { x: event.clientX, y: event.clientY };
+  });
+  window.addEventListener('mousemove', (event) => {
+    if (!dragOrigin) return;
+    if (
+      Math.abs(event.clientX - dragOrigin.x) < 3 &&
+      Math.abs(event.clientY - dragOrigin.y) < 3
+    ) {
+      return;
+    }
+    dragOrigin = null;
+    invoke('window_start_drag');
+  });
+  window.addEventListener('mouseup', () => {
+    dragOrigin = null;
+  });
+  for (const zone of document.querySelectorAll('.resize-zone')) {
+    zone.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return;
+      event.stopPropagation();
+      invoke('window_start_resize', { direction: zone.dataset.resize });
+    });
+  }
+  document.getElementById('win-min').addEventListener('click', () => invoke('window_minimize'));
+  winMax.addEventListener('click', () => invoke('window_toggle_maximize'));
+  document.getElementById('win-close').addEventListener('click', () => invoke('window_close'));
 
   document.getElementById('menu-button').addEventListener('click', () => invoke('show_menu'));
   document.getElementById('add-tab').addEventListener('click', () => invoke('tabs_new'));

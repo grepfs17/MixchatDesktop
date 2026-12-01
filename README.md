@@ -68,6 +68,10 @@ System Settings, Privacy & Security.
 - The menu button at the left of the tab strip opens the same options as the
   right-click menu, without the Copy/Cut/Paste/Select All items, and shows each
   command's keyboard shortcut.
+- The tab strip is also the window title bar. Drag empty strip space to move the
+  window, double-click it to maximize, and use the minimize, maximize or restore,
+  and close buttons at the right. Window edges resize the window. On macOS the
+  native traffic lights sit over the strip instead of those buttons.
 - `Ctrl/Cmd+Shift+O` or **Open stream in new window** in the right-click menu
   opens the current channel in a standalone player window with only the stream
   embed, no tabs or chat.

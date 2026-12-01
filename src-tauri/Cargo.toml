@@ -1,6 +1,6 @@
 [package]
 name = "mixchat-desktop"
-version = "0.6.5"
+version = "0.6.6"
 description = "Tauri desktop shell that runs the Mixchat Astro server locally."
 authors = ["Mixchat"]
 license = "AGPL-3.0"
@@ -16,6 +16,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["unstable"] }
+tauri-runtime = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
