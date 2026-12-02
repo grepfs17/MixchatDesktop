@@ -42,14 +42,22 @@ fn shortcut(accelerator: &str) -> String {
     }
 }
 
-/// The flat item list shown in the menu. `include_edit` adds the clipboard and
-/// selection items, which only the right-click context menu carries.
-fn menu_items<R: Runtime>(app: &AppHandle<R>, include_edit: bool) -> Vec<MenuItemDef> {
+/// The app menu opened from the tab strip carries every command. The right-click
+/// context menu carries the clipboard items and stops after Toggle Fullscreen.
+#[derive(Clone, Copy)]
+enum MenuKind {
+    App,
+    Context,
+}
+
+/// The flat item list shown in the menu. Context menus add the clipboard and
+/// selection items and omit the app-wide commands after Toggle Fullscreen.
+fn menu_items<R: Runtime>(app: &AppHandle<R>, kind: MenuKind) -> Vec<MenuItemDef> {
     use MenuItemDef::{Item, Separator};
     let version = app.package_info().version.to_string();
     let mut items = Vec::new();
 
-    if include_edit {
+    if matches!(kind, MenuKind::Context) {
         items.push(Item {
             id: "copy".into(),
             label: "Copy".into(),
@@ -121,6 +129,9 @@ fn menu_items<R: Runtime>(app: &AppHandle<R>, include_edit: bool) -> Vec<MenuIte
         label: "Toggle Fullscreen".into(),
         shortcut: Some(shortcut("F11")),
     });
+    if matches!(kind, MenuKind::Context) {
+        return items;
+    }
     items.push(Separator);
 
     items.push(Item {
@@ -133,6 +144,18 @@ fn menu_items<R: Runtime>(app: &AppHandle<R>, include_edit: bool) -> Vec<MenuIte
         label: "Twitch login help".into(),
         shortcut: None,
     });
+    if !crate::config::twitch_only() {
+        items.push(Item {
+            id: "youtube-credentials".into(),
+            label: "YouTube OAuth credentials".into(),
+            shortcut: None,
+        });
+        items.push(Item {
+            id: "youtube-credentials-help".into(),
+            label: "YouTube credentials help".into(),
+            shortcut: None,
+        });
+    }
     items.push(Separator);
 
     items.push(Item {
@@ -172,14 +195,14 @@ fn menu_items<R: Runtime>(app: &AppHandle<R>, include_edit: bool) -> Vec<MenuIte
 fn open_custom_menu<R: Runtime>(
     app: &AppHandle<R>,
     webview: &Webview<R>,
-    include_edit: bool,
+    kind: MenuKind,
     x: f64,
     y: f64,
 ) -> Result<(), String> {
     let payload = MenuPayload {
         x,
         y,
-        items: menu_items(app, include_edit),
+        items: menu_items(app, kind),
     };
     let json = serde_json::to_string(&payload).map_err(|error| error.to_string())?;
     webview
@@ -201,6 +224,22 @@ fn target_webview<R: Runtime>(app: &AppHandle<R>, target: Option<&str>) -> Optio
         }
     }
     Some(webview)
+}
+
+/// Open the YouTube OAuth credentials dialog in the active workspace window.
+/// Used by the menu and by the help window's "open credentials" link.
+pub(crate) fn open_youtube_credentials<R: Runtime>(app: &AppHandle<R>) {
+    if crate::config::twitch_only() {
+        return;
+    }
+    let Some(webview) = target_webview(app, None) else {
+        return;
+    };
+    let window = webview.window();
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = webview.eval("window.__MIXCHAT_SETTINGS__&&window.__MIXCHAT_SETTINGS__.open();");
 }
 
 pub fn handle_id<R: Runtime>(app: &AppHandle<R>, target: Option<&str>, id: &str) {
@@ -289,6 +328,17 @@ pub fn handle_id<R: Runtime>(app: &AppHandle<R>, target: Option<&str>, id: &str)
                 eprintln!("[twitch-help] failed: {error}");
             }
         }
+        "youtube-credentials" => {
+            open_youtube_credentials(app);
+        }
+        "youtube-credentials-help" => {
+            if crate::config::twitch_only() {
+                return;
+            }
+            if let Err(error) = crate::open_youtube_help(app) {
+                eprintln!("[youtube-help] failed: {error}");
+            }
+        }
         "check-updates" => crate::updater::check_manual(app.clone()),
         "about" => {
             if let Err(error) = crate::open_about(app) {
@@ -308,7 +358,7 @@ pub fn show_context_menu<R: Runtime>(
     x: f64,
     y: f64,
 ) -> Result<(), String> {
-    open_custom_menu(&app, &webview, true, x, y)
+    open_custom_menu(&app, &webview, MenuKind::Context, x, y)
 }
 
 /// App menu opened from the tab strip's menu button (no clipboard items). It
@@ -321,7 +371,7 @@ pub fn show_menu<R: Runtime>(app: AppHandle<R>, webview: Webview<R>) -> Result<(
         .get_webview(&label)
         .ok_or_else(|| "active webview is gone".to_string())?;
     let _ = target.set_focus();
-    open_custom_menu(&app, &target, false, 8.0, 6.0)
+    open_custom_menu(&app, &target, MenuKind::App, 8.0, 6.0)
 }
 
 #[tauri::command]

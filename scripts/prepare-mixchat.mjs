@@ -1,9 +1,14 @@
-import { cp, readFile, writeFile, rm } from "node:fs/promises";
+import { cp, readdir, readFile, writeFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runSecretCheck } from "./check-secrets.mjs";
+import { parseEnvFile } from "./env.mjs";
+import {
+  containsYoutubeSentinels,
+  patchYoutubeRuntimeCredentials,
+} from "./runtime-credentials.mjs";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -65,6 +70,77 @@ if (urlReplacements === 0 && sessionReplacements === 0) {
   console.warn(
     "[prepare] WARNING: no baked absolute paths were found. The bundle may already be portable, or the expected build layout changed.",
   );
+}
+
+// The Mixchat build inlines `import.meta.env`. Replace the YouTube OAuth
+// placeholders with runtime lookups so the shell can forward credentials saved
+// by the user. Server code prefers `process.env`; client code keeps the value
+// baked at build time because it cannot read the environment.
+const desktopEnvFile = path.join(projectRoot, ".env.desktop");
+const desktopEnv = existsSync(desktopEnvFile)
+  ? parseEnvFile(desktopEnvFile)
+  : {};
+const fallbackClientId = desktopEnv.PUBLIC_YOUTUBE_CLIENT_ID || "";
+const fallbackClientSecret = desktopEnv.YOUTUBE_CLIENT_SECRET || "";
+
+let serverCredentialReplacements = 0;
+let clientCredentialReplacements = 0;
+let filesPatched = 0;
+const patchableExtensions = new Set([".mjs", ".js", ".cjs", ".html", ".htm"]);
+
+for await (const file of walkFiles(outDist)) {
+  if (!patchableExtensions.has(path.extname(file).toLowerCase())) continue;
+
+  let text;
+  try {
+    text = await readFile(file, "utf8");
+  } catch {
+    continue;
+  }
+  if (!containsYoutubeSentinels(text)) continue;
+
+  const relative = path.relative(outDist, file).split(path.sep).join("/");
+  const mode = relative.startsWith("server/") ? "server" : "client";
+  const result = patchYoutubeRuntimeCredentials(text, {
+    fallbackClientId,
+    fallbackClientSecret,
+    mode,
+  });
+  if (!result.replacements) {
+    throw new Error(
+      `[prepare] YouTube credential placeholder in ${relative} is not a standalone string literal`,
+    );
+  }
+
+  await writeFile(file, result.text);
+  filesPatched += 1;
+  if (mode === "server") serverCredentialReplacements += result.replacements;
+  else clientCredentialReplacements += result.replacements;
+}
+
+if (serverCredentialReplacements + clientCredentialReplacements === 0) {
+  console.warn(
+    "[prepare] WARNING: no YouTube credential placeholders found. User-provided OAuth clients will not take effect.",
+  );
+} else {
+  console.log(
+    `[prepare] wired runtime YouTube credentials in ${filesPatched} file(s) ` +
+      `(${serverCredentialReplacements} server, ${clientCredentialReplacements} client).`,
+  );
+}
+
+async function* walkFiles(dir) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) yield* walkFiles(full);
+    else if (entry.isFile()) yield full;
+  }
 }
 
 const { ok: secretsOk } = await runSecretCheck({

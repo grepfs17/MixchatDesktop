@@ -27,6 +27,7 @@ The build profile is chosen by whether `.env.desktop` exists at build time (see
 | Twitch client secret | **No** | Desktop uses the Device Code Grant (public client) |
 | Public Google/YouTube client ID | Yes | Public identifier |
 | Google **Desktop-app** client secret | Yes | Non-confidential by Google's classification |
+| User-supplied YouTube client ID and secret | **No, only at runtime** | Stored in the app data folder and passed to the sidecar through its environment |
 | Hosted-site Google web client ID | No | Overridden by `.env.desktop` |
 | Hosted-site Google web client secret | **No** | Build guard fails if present |
 | `YT_PROXY` / `YT_PROXY_TOKEN` | **No** | Never set by the desktop profile |
@@ -69,6 +70,25 @@ The realistic risks of exposing the desktop client ID and secret are:
    abused. Ship an updated build, since existing installs keep the old value.
 
 For Twitch, use a **Public** client so there is no secret to leak.
+
+## Runtime YouTube credentials
+
+The menu's **YouTube OAuth credentials** item lets a user replace the baked
+Google OAuth client. The shell validates the pair, writes
+`youtube-credentials.json` under the app data folder, and restarts the local
+server with `PUBLIC_YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` in its
+environment. On Unix the file is created with mode `0600`. On Windows it
+inherits the user profile's ACLs.
+
+The Mixchat build inlines `import.meta.env`, so `scripts/build-mixchat.mjs`
+bakes placeholders and `scripts/prepare-mixchat.mjs` rewrites server code to
+prefer `process.env` over the baked fallback. Client code keeps only the public
+client ID and never receives the secret. The secret guard still runs on the
+patched bundle and only allows the secret declared in `.env.desktop`.
+
+A user-supplied client uses that user's Google Cloud project and quota. It does
+not change the loopback redirect URI, so the Google client must register
+`http://localhost:<port>/auth/youtube/callback` for the same port.
 
 ## Auth handoff
 
@@ -118,6 +138,8 @@ web secrets and the guard refuses to proceed.
   never reach the commands.
 - Twitch and about child windows are outside that capability and run remote
   origins, so their pages are rejected before app commands are dispatched.
+- The Google credentials help window loads a static `file://` page with no
+  scripts. Its links are handed to the system browser.
 - Navigation away from localhost is cancelled and opened in the system browser.
   App-origin `window.open` targets open in a new tab, external ones in the
   system browser.

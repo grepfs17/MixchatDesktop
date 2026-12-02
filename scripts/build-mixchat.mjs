@@ -4,6 +4,10 @@ import { fileURLToPath } from "node:url";
 import { parseEnvFile } from "./env.mjs";
 import { runSecretCheck } from "./check-secrets.mjs";
 import { runPnpm } from "./pnpm.mjs";
+import {
+  YOUTUBE_CLIENT_ID_SENTINEL,
+  YOUTUBE_CLIENT_SECRET_SENTINEL,
+} from "./runtime-credentials.mjs";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -32,7 +36,12 @@ if (desktopMode) {
   // developer's web secret is never baked.
   // (TWITCH_GQL_CLIENT_ID is a public client id with a built-in fallback.)
   env.TWITCH_CLIENT_SECRET = "";
-  if (!desktopEnv.YOUTUBE_CLIENT_SECRET) env.YOUTUBE_CLIENT_SECRET = "";
+  // Bake placeholders that `prepare-mixchat` turns into runtime `process.env`
+  // lookups. Users can then supply their own Google OAuth client in the app.
+  // The real values from `.env.desktop` become the fallback and are restored
+  // by the prepare step, so the default install keeps working unchanged.
+  env.PUBLIC_YOUTUBE_CLIENT_ID = YOUTUBE_CLIENT_ID_SENTINEL;
+  env.YOUTUBE_CLIENT_SECRET = YOUTUBE_CLIENT_SECRET_SENTINEL;
   console.log(
     "[build-mixchat] desktop mode: PUBLIC_APP_PLATFORM=desktop, Twitch secret stripped",
   );

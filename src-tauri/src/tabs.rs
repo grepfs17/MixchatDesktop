@@ -603,6 +603,8 @@ window.addEventListener('keydown', (event) => {
         include_str!("resize_ui.js"),
         "\n",
         include_str!("menu_ui.js"),
+        "\n",
+        include_str!("settings_ui.js"),
     )
     .to_string()
 }

@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager};
 
+use crate::settings::{load_credentials, YoutubeCredentials, YOUTUBE_CREDENTIALS_FILE};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Dev,
@@ -23,6 +25,13 @@ impl Mode {
     }
 }
 
+/// Whether this build disables Google/YouTube. `build.rs` reads
+/// `PUBLIC_TWITCH_ONLY` from `.env.desktop` so the shell and the sidecar bundle
+/// agree on the build-time flag.
+pub fn twitch_only() -> bool {
+    option_env!("MIXCHAT_TWITCH_ONLY") == Some("true")
+}
+
 #[derive(Clone, Debug)]
 pub struct AppConfig {
     pub mode: Mode,
@@ -31,6 +40,10 @@ pub struct AppConfig {
     pub url: String,
     pub data_dir: PathBuf,
     pub log_dir: PathBuf,
+    pub youtube_credentials_path: PathBuf,
+    /// Complete saved pair loaded at startup. `ServerState` seeds its runtime
+    /// environment from this, then the menu commands update that live copy.
+    pub youtube_credentials: Option<YoutubeCredentials>,
     pub server_entry: Option<PathBuf>,
     /// Environment values the server must receive. The child inherits the
     /// process environment, so this only contains file values and overrides.
@@ -46,6 +59,7 @@ impl AppConfig {
         let log_dir = exe_anchored(app.path().app_log_dir()?);
         std::fs::create_dir_all(&data_dir)?;
         std::fs::create_dir_all(&log_dir)?;
+        let youtube_credentials_path = data_dir.join(YOUTUBE_CREDENTIALS_FILE);
 
         // `.env` search order. The repository (CARGO_MANIFEST_DIR) and cwd
         // candidates are debug-only: a release binary must not read a planted
@@ -186,6 +200,11 @@ impl AppConfig {
             env.insert("ORIGIN".to_string(), format!("http://localhost:{port}"));
         }
 
+        // A user-supplied Google OAuth client replaces the values baked into
+        // the server bundle. It is applied as runtime environment by
+        // `ServerState` so clearing it later restores the baked values.
+        let youtube_credentials = load_credentials(&youtube_credentials_path);
+
         let song_queue = data_dir.join("song-queue");
         let wheel = data_dir.join("wheel");
         let stream_tools = data_dir.join("stream-tools");
@@ -212,6 +231,8 @@ impl AppConfig {
             url,
             data_dir,
             log_dir,
+            youtube_credentials_path,
+            youtube_credentials,
             server_entry,
             env,
         })
@@ -347,6 +368,11 @@ fn load_first_env_file(candidates: &[Option<PathBuf>]) -> HashMap<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_sets_twitch_only_flag() {
+        assert!(option_env!("MIXCHAT_TWITCH_ONLY").is_some());
+    }
 
     #[test]
     fn allowlist_accepts_server_keys() {

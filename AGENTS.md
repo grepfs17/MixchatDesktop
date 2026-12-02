@@ -48,6 +48,11 @@ Build-time keys (`.env.desktop`, see `.env.desktop.example`, baked into the Mixc
 | `YOUTUBE_CLIENT_SECRET` | Google Desktop-app client secret (non-confidential, baked) |
 | `PUBLIC_TWITCH_ONLY` | Set to `true` to disable all Google/YouTube integrations |
 
+The YouTube pair is only a default. Users can override both at runtime from the
+app menu (YouTube OAuth credentials). The shell writes
+`youtube-credentials.json` to the app data folder and forwards the values to the
+sidecar, which prefers `process.env` over the baked values.
+
 ## Commands
 
 | Command | Purpose |
@@ -75,7 +80,10 @@ Build-time keys (`.env.desktop`, see `.env.desktop.example`, baked into the Mixc
 - `src-tauri/src/downloads.rs` - takes over same-origin downloads, streams them to the Downloads folder with webview cookies, and serves the progress/panel commands
 - `src-tauri/src/downloads_ui.js` - injected download panel and anchor click interception, concatenated into the initialization script
 - `src-tauri/src/menu_ui.js` - injected menu overlay (render, focus restore, modal keys, clipboard actions), concatenated into the initialization script
+- `src-tauri/src/settings.rs` - user YouTube OAuth credentials: validation, atomic storage, commands, and the runtime override forwarded to the sidecar
+- `src-tauri/src/settings_ui.js` - injected credential dialog, concatenated into the initialization script
+- `src-tauri/src/youtube_help.html` - static Google OAuth setup guide opened in a child window
 - `src-tauri/src/updater.rs` - signed update checks, download progress, install and restart for NSIS, AppImage, macOS, and the portable zip
 - `src-tauri/src/logger.rs` - sidecar log capture with redaction
-- `src-tauri/capabilities/default.json` - intentionally `permissions: []`, the webview gets no core or plugin IPC, only the app's own commands (menu, downloads, and tabs, allowed by default for local origins)
+- `src-tauri/capabilities/default.json` - intentionally `permissions: []`, the webview gets no core or plugin IPC, only the app's own commands (menu, downloads, tabs, and YouTube credential settings, allowed by default for local origins)
 - `.github/workflows/release.yml` - Windows x64 (installer, portable), Linux x64 (AppImage), and macOS arm64 (DMG) CI, combined checksums, tag releases

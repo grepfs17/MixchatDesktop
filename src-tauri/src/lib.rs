@@ -4,6 +4,7 @@ mod logger;
 mod loopback;
 mod menu;
 mod server;
+mod settings;
 mod tabs;
 mod updater;
 
@@ -43,6 +44,10 @@ pub fn run() {
             menu::show_menu,
             menu::menu_action,
             menu::read_clipboard_text,
+            settings::youtube_credentials_status,
+            settings::youtube_credentials_save,
+            settings::youtube_credentials_clear,
+            settings::youtube_credentials_help,
             downloads::download_start,
             downloads::download_snapshot,
             downloads::download_cancel,
@@ -75,6 +80,18 @@ pub fn run() {
             let auto_update =
                 app_config.mode == config::Mode::Packaged && updater::updates_supported();
             let logger = Arc::new(Logger::new(&app_config.log_dir)?);
+
+            let redirect_uri = format!(
+                "{}/auth/youtube/callback",
+                app_config.url.trim_end_matches('/')
+            );
+            app.manage(settings::SettingsState::new(
+                app_config.youtube_credentials_path.clone(),
+                app_config.mode != config::Mode::Dev,
+                !config::twitch_only(),
+                redirect_uri,
+                app_config.youtube_credentials.clone(),
+            ));
 
             logger.info(format!(
                 "mixchat-desktop starting mode={:?} url={}",
@@ -259,6 +276,64 @@ pub(crate) fn close_twitch_login_windows<R: tauri::Runtime>(app: &AppHandle<R>) 
             let _ = window.close();
         }
     }
+}
+
+/// Opens the Google OAuth setup guide in a child webview. The page is written
+/// to a temp file so it needs no IPC or network request.
+pub(crate) fn open_youtube_help<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let base = app
+        .try_state::<Arc<ServerState>>()
+        .map(|state| state.url().to_string())
+        .unwrap_or_else(|| "http://localhost:3000".to_string());
+    let redirect_uri = format!("{}/auth/youtube/callback", base.trim_end_matches('/'));
+    let credentials_url = format!("{}/desktop/youtube-credentials", base.trim_end_matches('/'));
+    let path = std::env::temp_dir().join("mixchat-youtube-help.html");
+    std::fs::write(&path, settings::help_html(&redirect_uri, &credentials_url))?;
+    let url = tauri::Url::from_file_path(&path)
+        .map_err(|_| tauri::Error::InvalidWebviewUrl("YouTube help page path"))?;
+
+    if let Some(window) = app.get_webview_window("youtube-help") {
+        let _ = window.navigate(url);
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    // Same event-loop constraint as the other child windows: build off-thread.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let navigation_app = app.clone();
+        let navigation_credentials_url = credentials_url.clone();
+        let window = WebviewWindowBuilder::new(&app, "youtube-help", WebviewUrl::External(url))
+            .title("Google credentials help")
+            .theme(Some(tauri::Theme::Dark))
+            .inner_size(640.0, 760.0)
+            .min_inner_size(420.0, 500.0)
+            .center()
+            .on_navigation(move |target| {
+                if target.as_str() == navigation_credentials_url {
+                    crate::menu::open_youtube_credentials(&navigation_app);
+                    return false;
+                }
+                if matches!(target.scheme(), "http" | "https") {
+                    open_external_url(&navigation_app, target);
+                    return false;
+                }
+                true
+            })
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .build();
+        match window {
+            Ok(window) => {
+                let _ = window.set_theme(Some(tauri::Theme::Dark));
+                let _ = window.set_focus();
+            }
+            Err(error) => eprintln!("[youtube-help] failed to open: {error}"),
+        }
+    });
+
+    Ok(())
 }
 
 /// Small About window with project links. Content is written to a temp HTML

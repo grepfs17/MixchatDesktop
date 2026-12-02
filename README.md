@@ -49,6 +49,15 @@ System Settings, Privacy & Security.
   **Check for updates** in the right-click menu.
 - Google sign-in opens in the system browser. Twitch sign-in opens the
   activation page in an in-app window and also signs the embedded player in.
+- **YouTube OAuth credentials** in the menu lets you use your own Google OAuth
+  client instead of the one bundled with the app. Create an OAuth client of
+  type **Desktop app**, add `http://localhost:3000/auth/youtube/callback` as a
+  redirect URI, then paste its client ID and secret. The credentials are stored
+  in the app data folder and the local server restarts. Sign in to YouTube
+  again after switching clients. The item is hidden in builds that set
+  `PUBLIC_TWITCH_ONLY=true`. **YouTube credentials help** in the same menu, or
+  the link in the dialog, opens a step-by-step guide. The guide links back to
+  the credentials dialog.
 - The right-click menu can restart the server, open the current log file, and
   open the Twitch login help.
 
@@ -112,6 +121,11 @@ Fill in `.env.desktop`:
 - `PUBLIC_YOUTUBE_CLIENT_ID`: Google OAuth client of type Desktop app.
 - `YOUTUBE_CLIENT_SECRET`: the Desktop-app client secret. Google requires it
   even for PKCE desktop clients and treats it as non-confidential.
+
+These two values are baked as defaults. End users can replace them at runtime
+from the **YouTube OAuth credentials** menu item, which writes
+`youtube-credentials.json` to the app data folder and restarts the local
+server. A custom client must register the matching loopback redirect URI.
 
 Redirect URIs must stay on `http://localhost:3000/auth/...` unless you rebuild
 Mixchat with matching values.

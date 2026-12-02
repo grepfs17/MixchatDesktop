@@ -9,12 +9,16 @@ use std::time::{Duration, Instant};
 use crate::config::{AppConfig, Mode};
 use crate::logger::Logger;
 use crate::loopback::LoopbackGuard;
+use crate::settings::YoutubeCredentials;
 
 pub struct ServerState {
     config: AppConfig,
     logger: Arc<Logger>,
     child: Mutex<Option<(u64, Sidecar)>>,
     loopback: Mutex<Option<LoopbackGuard>>,
+    /// Values set at runtime (user settings) that override the file/env config
+    /// on the next spawn.
+    runtime_env: Mutex<std::collections::HashMap<String, String>>,
     shutting_down: AtomicBool,
     restarting: AtomicBool,
     attempts: AtomicU32,
@@ -58,11 +62,14 @@ impl Drop for ServerState {
 
 impl ServerState {
     pub fn new(config: AppConfig, logger: Arc<Logger>) -> Self {
+        let runtime_env = youtube_runtime_env(config.youtube_credentials.as_ref());
+
         Self {
             config,
             logger,
             child: Mutex::new(None),
             loopback: Mutex::new(None),
+            runtime_env: Mutex::new(runtime_env),
             shutting_down: AtomicBool::new(false),
             restarting: AtomicBool::new(false),
             attempts: AtomicU32::new(0),
@@ -89,6 +96,22 @@ impl ServerState {
 
     pub fn log_error(&self, message: impl AsRef<str>) {
         self.logger.error(message);
+    }
+
+    /// Apply a user-supplied Google OAuth client on the next spawn. `None`
+    /// restores the values baked into the server bundle.
+    pub fn set_youtube_credentials(
+        &self,
+        client_id: Option<String>,
+        client_secret: Option<String>,
+    ) {
+        let mut env = self.runtime_env.lock().unwrap();
+        env.remove("PUBLIC_YOUTUBE_CLIENT_ID");
+        env.remove("YOUTUBE_CLIENT_SECRET");
+        if let (Some(client_id), Some(client_secret)) = (client_id, client_secret) {
+            env.insert("PUBLIC_YOUTUBE_CLIENT_ID".to_string(), client_id);
+            env.insert("YOUTUBE_CLIENT_SECRET".to_string(), client_secret);
+        }
     }
 
     pub fn restart(self: &Arc<Self>) {
@@ -211,6 +234,10 @@ impl ServerState {
             .stderr(Stdio::piped());
 
         for (key, value) in &self.config.env {
+            command.env(key, value);
+        }
+        let runtime_env = self.runtime_env.lock().unwrap().clone();
+        for (key, value) in &runtime_env {
             command.env(key, value);
         }
         // Readiness detection depends on the sidecar's "Server listening"
@@ -523,6 +550,27 @@ fn health_host(host: &str) -> &str {
     }
 }
 
+/// A saved file always contains a complete pair, so it is applied as a pair.
+/// This prevents a partially exported client ID or secret from being paired
+/// with the fallback baked into the bundle. The runtime map is applied after
+/// config env at spawn, so a saved pair also wins over exported values.
+fn youtube_runtime_env(
+    credentials: Option<&YoutubeCredentials>,
+) -> std::collections::HashMap<String, String> {
+    let mut env = std::collections::HashMap::new();
+    if let Some(credentials) = credentials {
+        env.insert(
+            "PUBLIC_YOUTUBE_CLIENT_ID".to_string(),
+            credentials.client_id.clone(),
+        );
+        env.insert(
+            "YOUTUBE_CLIENT_SECRET".to_string(),
+            credentials.client_secret.clone(),
+        );
+    }
+    env
+}
+
 fn resolve_addr(host: &str, port: u16) -> Option<SocketAddr> {
     (health_host(host), port)
         .to_socket_addrs()
@@ -594,6 +642,29 @@ mod tests {
         assert_eq!(health_host("::"), "::1");
         assert_eq!(health_host("127.0.0.1"), "127.0.0.1");
         assert_eq!(health_host("localhost"), "localhost");
+    }
+
+    #[test]
+    fn saved_youtube_pair_is_applied_together() {
+        let credentials = YoutubeCredentials {
+            client_id: "client-id".to_string(),
+            client_secret: "client-secret".to_string(),
+        };
+        let env = youtube_runtime_env(Some(&credentials));
+        assert_eq!(
+            env.get("PUBLIC_YOUTUBE_CLIENT_ID").map(String::as_str),
+            Some("client-id")
+        );
+        assert_eq!(
+            env.get("YOUTUBE_CLIENT_SECRET").map(String::as_str),
+            Some("client-secret")
+        );
+        assert_eq!(env.len(), 2);
+    }
+
+    #[test]
+    fn no_saved_youtube_pair_leaves_environment_untouched() {
+        assert!(youtube_runtime_env(None).is_empty());
     }
 
     #[test]

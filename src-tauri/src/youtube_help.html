@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Google credentials help</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 30px 24px;
+    font-family: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: #0c0c0e;
+    color: #f1f5f9;
+    line-height: 1.55;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 1.35rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  h2 {
+    margin: 26px 0 8px;
+    font-size: 1rem;
+    font-weight: 650;
+  }
+  p, li { color: #cbd5e1; font-size: 0.92rem; }
+  .lede { margin: 0 0 20px; color: #94a3b8; }
+  ol, ul { margin: 0; padding-left: 1.25rem; }
+  li { margin: 8px 0; }
+  a { color: #a78bfa; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  strong { color: #f1f5f9; font-weight: 650; }
+  code {
+    padding: 2px 6px;
+    background: #1e1e23;
+    border: 1px solid #2a2a32;
+    color: #f1f5f9;
+    font-size: 0.85em;
+    word-break: break-all;
+  }
+  .callout {
+    margin: 18px 0;
+    padding: 12px 14px;
+    background: #141417;
+    border: 1px solid #2a2a32;
+    border-left: 3px solid #9e4073;
+  }
+  .callout-label {
+    margin-bottom: 4px;
+    color: #94a3b8;
+    font-size: 0.72rem;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .actions { margin: 20px 0 4px; }
+  .button {
+    display: inline-block;
+    padding: 8px 14px;
+    background: #9e4073;
+    color: #fff;
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .button:hover { background: #b14f84; text-decoration: none; }
+  .footer {
+    margin-top: 26px;
+    padding-top: 14px;
+    border-top: 1px solid #2a2a32;
+    color: #64748b;
+    font-size: 0.8rem;
+  }
+</style>
+</head>
+<body>
+  <h1>Use your own Google credentials</h1>
+  <p class="lede">Mixchat can sign in to YouTube with a Google OAuth client from your own Google Cloud project. You control the consent screen, the quota, and the client secret.</p>
+
+  <ol>
+    <li>Open the <a href="https://console.cloud.google.com/projectcreate">Google Cloud project page</a> and create a project, or select an existing one.</li>
+    <li>Open the <a href="https://console.cloud.google.com/apis/credentials/consent">OAuth consent screen</a>. Choose <strong>External</strong>, fill in the app name and support email, and add the scopes Mixchat requests. If the app stays in Testing, add each Google account that will sign in as a test user.</li>
+    <li>Open <a href="https://console.cloud.google.com/apis/credentials">Credentials</a>, choose <strong>Create credentials</strong>, then <strong>OAuth client ID</strong>.</li>
+    <li>Choose <strong>Desktop app</strong> as the application type. If Google shows a redirect URI field, add the URI below.</li>
+    <li>Copy the client ID and client secret into the Mixchat <strong>YouTube OAuth credentials</strong> dialog.</li>
+  </ol>
+
+  <div class="callout">
+    <div class="callout-label">Redirect URI</div>
+    <code>{{REDIRECT_URI}}</code>
+  </div>
+
+  <h2>Scopes</h2>
+  <p>Mixchat requests <code>https://www.googleapis.com/auth/youtube.force-ssl</code> for YouTube chat and moderation. The optional Drive backup uses <code>https://www.googleapis.com/auth/drive.file</code>.</p>
+
+  <h2>Before you sign in</h2>
+  <ul>
+    <li>Google treats desktop-app client secrets as non-confidential, but the secret still belongs to your project. Do not post it publicly.</li>
+    <li>If your consent screen is in Testing, only the test users you added can sign in. Publish the app if other people need access.</li>
+    <li>Changing the OAuth client requires signing in to YouTube again. Existing sessions were issued to the previous client.</li>
+    <li>If Google requires verification for your scopes, see <a href="https://support.google.com/cloud/answer/9110914">the OAuth verification guide</a>.</li>
+  </ul>
+
+  <p class="actions"><a class="button" href="{{CREDENTIALS_URL}}">Open the YouTube OAuth credentials dialog</a></p>
+
+  <p class="footer">Close this window to return to Mixchat.</p>
+</body>
+</html>
