@@ -444,11 +444,19 @@ jobs:
             echo
             cat notes.md
           } > body.md
+          prerelease=""
+          case "$GITHUB_REF_NAME" in
+            *-alpha.*|*-beta.*|*-rc.*) prerelease="--prerelease" ;;
+          esac
           if gh release view "$GITHUB_REF_NAME" --repo "$GH_REPO" >/dev/null 2>&1; then
+            if [ -n "$prerelease" ]; then
+              gh release edit "$GITHUB_REF_NAME" --repo "$GH_REPO" $prerelease
+            fi
             gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GH_REPO" --clobber
           else
             gh release create "$GITHUB_REF_NAME" dist/* \
               --repo "$GH_REPO" \
               --title "Mixchat $GITHUB_REF_NAME" \
-              --notes-file body.md
+              --notes-file body.md \
+              $prerelease
           fi

@@ -246,7 +246,8 @@ secret holds the file contents, not a path. The workflow uploads the `.sig`
 files and writes `latest.json` at
 `https://github.com/grepfs17/MixchatDesktop/releases/latest/download/latest.json`.
 The newest published release must be the version clients should install and
-must not be a prerelease.
+must not be a prerelease. Tags with `-alpha.`, `-beta.`, or `-rc.` are published
+as GitHub prereleases, so they do not become the updater's latest release.
 
 To generate a replacement keypair:
 
