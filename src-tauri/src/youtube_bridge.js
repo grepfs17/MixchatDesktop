@@ -106,8 +106,29 @@
     return [...found].filter(visible);
   }
   function seconds(label) {
-    const match = label.match(/^(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)$/i);
+    const match = label.match(/(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)\b/i);
     return match && Number(match[1]) * ({s:1, m:60, h:3600, d:86400})[match[2][0].toLowerCase()];
+  }
+  function menuElement(el) {
+    let node = el;
+    while (node) {
+      const tag = String(node.tagName || "").toLowerCase();
+      if (tag.includes("menu") || tag.includes("dropdown") || tag.includes("dialog") ||
+          tag.includes("paper-item") || tag.includes("radio") || tag.includes("option")) return true;
+      node = node.parentNode || node.getRootNode?.().host;
+    }
+    return false;
+  }
+  function clickable(el) {
+    let node = el;
+    while (node) {
+      const tag = String(node.tagName || "").toLowerCase();
+      if (["tp-yt-paper-item", "tp-yt-paper-radio-button", "ytd-menu-service-item-renderer",
+        "ytd-menu-navigation-item-renderer", "ytd-button-renderer", "tp-yt-paper-button",
+        "button", "a", "option", "input"].includes(tag)) return node;
+      node = node.parentNode || node.getRootNode?.().host;
+    }
+    return el;
   }
 
   function finish(a, result) {
@@ -122,8 +143,14 @@
   function click(a, el, next) {
     if (!matches(a.owner) || !el.isConnected) return fail(a, "chat or control changed");
     if (next !== "applied") {
-      const previous = next === "confirm" ? confirmButtons(a) :
-        next === "duration" ? durationButtons(a) : controls(a, items);
+      let previous = [];
+      if (next === "confirm") {
+        if (a.hide) previous = confirmButtons(a);
+      } else if (next === "duration") {
+        previous = durationButtons(a);
+      } else {
+        previous = controls(a, items);
+      }
       a.priorButtons = new Set(previous);
     }
     a.stage = next;
@@ -132,21 +159,41 @@
   }
 
   const items = "ytd-menu-service-item-renderer,yt-live-chat-menu-service-item-renderer,tp-yt-paper-item,[role=menuitem],button";
-  const durationItems = items + ",[role=option],tp-yt-paper-radio-button";
   const notices = "[role=status],[role=alert],tp-yt-paper-toast,yt-notification-action-renderer";
   function durationButtons(a) {
-    const found = new Set(controls(a, durationItems));
-    for (const el of all(durationItems)) if (visible(el)) found.add(el);
-    return [...found];
+    let best = null;
+    for (const el of all("*")) {
+      if (!menuElement(el) || !visible(el)) continue;
+      const target = clickable(el);
+      if (target === el && !el.matches?.("button,a,input,option")) continue;
+      const label = text(el);
+      if (!label || label.length > 60 || seconds(label) !== a.cmd.seconds) continue;
+      if (!best || text(best).length > label.length) best = el;
+    }
+    return best ? [clickable(best)] : [];
   }
   function confirmButtons(a) {
     const selector = "yt-confirm-dialog-renderer,ytd-confirm-dialog-renderer,tp-yt-paper-dialog,[role=dialog]";
     const dialogs = new Set(controls(a, selector));
     for (const dialog of all(selector)) if (visible(dialog)) dialogs.add(dialog);
-    return [...dialogs].flatMap(dialog => all("button,tp-yt-paper-button,[role=button]", dialog))
-      .filter(el => visible(el) && (a.hide
-        ? /^(hide|hide user|hide user (on|from) (this |the )?channel|confirm|yes|ok)$/i
-        : /^((put|set) user (in|on) timeout|timeout|time out|confirm|yes|ok)$/i).test(text(el)));
+    const label = a.hide
+      ? /^(hide|hide user|hide user (on|from) (this |the )?channel|confirm|yes|ok)$/i
+      : /^((put|set) user (in|on) timeout|timeout|time out|confirm|yes|ok)$/i;
+    const found = new Set(
+      [...dialogs].flatMap(dialog => all("button,tp-yt-paper-button,[role=button]", dialog))
+        .filter(el => visible(el) && label.test(text(el))),
+    );
+    if (!found.size) {
+      for (const el of all("*")) {
+        if (!menuElement(el) || !visible(el)) continue;
+        const textContent = text(el);
+        if (!textContent || textContent.length > 40 || !label.test(textContent)) continue;
+        const target = clickable(el);
+        if (target === el && !el.matches?.("button,a,input,option")) continue;
+        found.add(target);
+      }
+    }
+    return [...found];
   }
   function findNotice(a) {
     const author = normalize(a.cmd.author);
