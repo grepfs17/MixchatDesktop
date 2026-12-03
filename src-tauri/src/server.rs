@@ -82,6 +82,10 @@ impl ServerState {
         &self.config.url
     }
 
+    pub fn bridge_token(&self) -> Option<&str> {
+        self.config.env.get("MIXCHAT_BRIDGE_TOKEN").map(String::as_str)
+    }
+
     pub fn mode(&self) -> Mode {
         self.config.mode
     }
