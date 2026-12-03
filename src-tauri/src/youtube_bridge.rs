@@ -146,25 +146,48 @@ fn open_window<R: Runtime>(
         token.clone(),
     );
     tauri::async_runtime::spawn(async move {
+        const MAX_EVENT_ATTEMPTS: u32 = 5;
+        const MAX_PENDING_EVENTS: usize = 500;
+        let mut pending: Vec<(Value, u32)> = Vec::new();
         while alive.load(Ordering::Acquire) {
             if let Some(events) = page(&window, "b.drain()")
                 .await
                 .and_then(|v| v.as_array().cloned())
             {
-                for mut event in events {
-                    let path = match event["kind"].as_str() {
-                        Some("hello") => "hello",
-                        Some("messages") => "messages",
-                        _ => continue,
-                    };
-                    event["token"] = json!(token);
-                    let _ = client
-                        .post(format!("{origin}/api/youtube-bridge/{path}"))
-                        .json(&event)
-                        .send()
-                        .await;
+                pending.extend(events.into_iter().map(|event| (event, 0)));
+            }
+            if pending.len() > MAX_PENDING_EVENTS {
+                let dropped = pending.len() - MAX_PENDING_EVENTS;
+                pending.drain(0..dropped);
+                eprintln!("[youtube-bridge] dropped {dropped} undeliverable chat event(s)");
+            }
+            let mut retry = Vec::new();
+            for (mut event, attempts) in pending.drain(..) {
+                let path = match event["kind"].as_str() {
+                    Some("hello") => "hello",
+                    Some("messages") => "messages",
+                    _ => continue,
+                };
+                event["token"] = json!(token.as_str());
+                let delivered = client
+                    .post(format!("{origin}/api/youtube-bridge/{path}"))
+                    .json(&event)
+                    .send()
+                    .await
+                    .is_ok_and(|response| response.status().is_success());
+                if delivered {
+                    continue;
+                }
+                let next = attempts + 1;
+                if next >= MAX_EVENT_ATTEMPTS {
+                    eprintln!(
+                        "[youtube-bridge] failed to deliver {path} event after {next} attempts"
+                    );
+                } else {
+                    retry.push((event, next));
                 }
             }
+            pending = retry;
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
     });

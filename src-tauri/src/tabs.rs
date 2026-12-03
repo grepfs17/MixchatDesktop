@@ -456,11 +456,13 @@ fn window_title(title: &str) -> String {
 /// Adds the shell-owned bridge token to moderation requests. The token stays
 /// inside this closure instead of a page global. Only webviews created by the
 /// shell can prove they are the bridge owner.
-fn bridge_owner_header_script(token: &str) -> String {
+fn bridge_owner_header_script(token: &str, origin: &str) -> String {
     let token = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string());
+    let origin = serde_json::to_string(origin).unwrap_or_else(|_| "\"\"".to_string());
     format!(
         r#"(function () {{
   const token = {token};
+  const appOrigin = {origin};
   if (!token) return;
   const originalFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {{
@@ -468,12 +470,14 @@ fn bridge_owner_header_script(token: &str) -> String {
       const raw =
         typeof input === 'string'
           ? input
-          : input && typeof input.url === 'string'
-            ? input.url
-            : '';
+          : input instanceof URL
+            ? input.href
+            : input && typeof input.url === 'string'
+              ? input.url
+              : '';
       const url = new URL(raw, window.location.href);
       if (
-        url.origin === window.location.origin &&
+        url.origin === appOrigin &&
         url.pathname === '/api/youtube-moderation'
       ) {{
         const base =
@@ -493,10 +497,10 @@ fn bridge_owner_header_script(token: &str) -> String {
     )
 }
 
-fn content_init_script(bridge_token: Option<&str>) -> String {
+fn content_init_script(bridge_token: Option<&str>, bridge_origin: &str) -> String {
     let mut script = String::new();
     if let Some(token) = bridge_token {
-        script.push_str(&bridge_owner_header_script(token));
+        script.push_str(&bridge_owner_header_script(token, bridge_origin));
     }
     script.push_str(concat!(
         r#"window.__MIXCHAT_SHELL__ = 'tauri';
@@ -735,7 +739,7 @@ fn add_content<R: Runtime>(
 
     let webview = window.add_child(
         WebviewBuilder::new(label, WebviewUrl::External(url))
-            .initialization_script(content_init_script(bridge_token.as_deref()))
+            .initialization_script(content_init_script(bridge_token.as_deref(), &origin))
             .on_navigation(move |target| {
                 if target.origin().ascii_serialization() == origin {
                     if target.path() == "/desktop/twitch-login" {
@@ -2031,11 +2035,13 @@ mod tests {
 
     #[test]
     fn content_init_script_injects_bridge_owner_header() {
-        let script = content_init_script(Some("bridge-token"));
+        let script = content_init_script(Some("bridge-token"), "http://localhost:3000");
         assert!(script.contains("x-mixchat-bridge-token"));
         assert!(script.contains("\"bridge-token\""));
+        assert!(script.contains("\"http://localhost:3000\""));
+        assert!(script.contains("input instanceof URL"));
 
-        let plain = content_init_script(None);
+        let plain = content_init_script(None, "http://localhost:3000");
         assert!(!plain.contains("x-mixchat-bridge-token"));
     }
 

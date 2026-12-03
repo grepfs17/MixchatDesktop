@@ -26,7 +26,9 @@
   window.addEventListener("pagehide", reset);
   window.addEventListener("popstate", reset);
   if (window.navigation) {
-    window.navigation.addEventListener("currententrychange", reset);
+    window.navigation.addEventListener("currententrychange", () => {
+      if (href !== location.href) reset();
+    });
   } else {
     for (const method of ["replaceState", "pushState"]) {
       const original = history[method];
@@ -141,7 +143,8 @@
     return finish(a, { ok: false, indeterminate: a.stage === "applied", error: reason });
   }
   function click(a, el, next) {
-    if (!matches(a.owner) || !el.isConnected) return fail(a, "chat or control changed");
+    if (!matches(a.owner) || Date.now() >= a.deadline || !el.isConnected)
+      return fail(a, "chat or control changed");
     if (next !== "applied") {
       let previous = [];
       if (next === "confirm") {
@@ -162,16 +165,21 @@
   const notices = "[role=status],[role=alert],tp-yt-paper-toast,yt-notification-action-renderer," +
     "yt-live-chat-toast-renderer,ytd-toast-renderer";
   function durationButtons(a) {
-    let best = null;
+    const found = [];
+    const seen = new Set();
     for (const el of all("*")) {
       if (!menuElement(el) || !visible(el)) continue;
       const target = clickable(el);
       if (target === el && !el.matches?.("button,a,input,option")) continue;
       const label = text(el);
       if (!label || label.length > 60 || seconds(label) !== a.cmd.seconds) continue;
-      if (!best || text(best).length > label.length) best = el;
+      if (seen.has(target)) continue;
+      seen.add(target);
+      found.push(el);
     }
-    return best ? [clickable(best)] : [];
+    return found
+      .sort((x, y) => text(x).length - text(y).length)
+      .map(el => clickable(el));
   }
   function confirmButtons(a) {
     const selector = "yt-confirm-dialog-renderer,ytd-confirm-dialog-renderer,tp-yt-paper-dialog,[role=dialog]";
@@ -210,7 +218,8 @@
       // future tense. Accept the exact copy so a completed hide is not
       // reported as an error. Other hide notices still require the author.
       if (a.hide && (
-        /this user'?s messages will be hidden/.test(message) ||
+        ((a.stage === "confirm" || a.stage === "applied") &&
+          /this user'?s messages will be hidden/.test(message)) ||
         (!/\bwill be\b/.test(message) &&
           /hidden.*(from|on) (this |the )?(chat|channel)/.test(message))
       )) return true;
