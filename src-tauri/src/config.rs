@@ -185,9 +185,17 @@ impl AppConfig {
         // Only allowlisted keys from `.env` files are forwarded: a planted
         // file could otherwise set NODE_OPTIONS / LD_PRELOAD / OPENSSL_CONF
         // and execute code inside the sidecar under a clean binary.
+        // Dev uses the sidecar's built-in default so an external dev server
+        // works without extra setup. Packaged builds get a fresh token.
         let bridge_token = setting("MIXCHAT_BRIDGE_TOKEN")
             .filter(|token| !token.is_empty())
-            .or_else(|| (mode != Mode::Dev).then(|| uuid::Uuid::new_v4().to_string()));
+            .unwrap_or_else(|| {
+                if mode == Mode::Dev {
+                    "mixchat-dev-bridge".to_string()
+                } else {
+                    uuid::Uuid::new_v4().to_string()
+                }
+            });
         let mut env: HashMap<String, String> = file_env
             .into_iter()
             .filter(|(key, value)| {
@@ -195,9 +203,7 @@ impl AppConfig {
             })
             .collect();
 
-        if let Some(token) = bridge_token {
-            env.insert("MIXCHAT_BRIDGE_TOKEN".into(), token);
-        }
+        env.insert("MIXCHAT_BRIDGE_TOKEN".into(), bridge_token);
         env.insert("PORT".to_string(), port.to_string());
         env.insert("HOST".to_string(), host.clone());
         env.insert("NODE_ENV".to_string(), "production".to_string());

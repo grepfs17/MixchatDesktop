@@ -338,7 +338,7 @@ known-safe keys are forwarded to the spawned server.
 
 <!-- coderabbit-ai-generated-section:v1:d5a41cb5fe7a4f67ca27a039436984135844949ba504a58a6cf992ac1eff76f1 -->
 
-For the YouTube bridge, set `MIXCHAT_BRIDGE_TOKEN` to the same value in the shell and external dev server. The shell generates a token for a managed sidecar if none is configured. Non-loopback bridge URLs require HTTPS. The shell also attaches that token to moderation requests from its own webviews, so only the verified bridge owner can route actions through the bridge.
+For the YouTube bridge, set `MIXCHAT_BRIDGE_TOKEN` to the same value in the shell and external dev server. The shell generates a token for a managed sidecar. Dev builds fall back to `mixchat-dev-bridge` so an external dev server works without setup. Non-loopback bridge URLs require HTTPS. The shell also attaches that token to moderation requests from its own webviews, so only the verified bridge owner can route actions through the bridge.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
