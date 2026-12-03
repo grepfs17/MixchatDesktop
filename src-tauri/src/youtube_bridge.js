@@ -123,7 +123,7 @@
     if (!matches(a.owner) || !el.isConnected) return fail(a, "chat or control changed");
     if (next !== "applied") {
       const previous = next === "confirm" ? confirmButtons(a) :
-        controls(a, next === "duration" ? durationItems : items);
+        next === "duration" ? durationButtons(a) : controls(a, items);
       a.priorButtons = new Set(previous);
     }
     a.stage = next;
@@ -134,6 +134,11 @@
   const items = "ytd-menu-service-item-renderer,yt-live-chat-menu-service-item-renderer,tp-yt-paper-item,[role=menuitem],button";
   const durationItems = items + ",[role=option],tp-yt-paper-radio-button";
   const notices = "[role=status],[role=alert],tp-yt-paper-toast,yt-notification-action-renderer";
+  function durationButtons(a) {
+    const found = new Set(controls(a, durationItems));
+    for (const el of all(durationItems)) if (visible(el)) found.add(el);
+    return [...found];
+  }
   function confirmButtons(a) {
     const selector = "yt-confirm-dialog-renderer,ytd-confirm-dialog-renderer,tp-yt-paper-dialog,[role=dialog]";
     const dialogs = new Set(controls(a, selector));
@@ -178,7 +183,7 @@
           : /^(put|set) user (in|on) timeout$|^(timeout|time out)( user)?$/i).test(text(el)));
         if (item) click(a, item, a.hide ? "confirm" : "duration");
       } else if (a.stage === "duration") {
-        const item = controls(a, durationItems).find(el => !a.priorButtons.has(el) && seconds(text(el)) === a.cmd.seconds);
+        const item = durationButtons(a).find(el => !a.priorButtons.has(el) && seconds(text(el)) === a.cmd.seconds);
         if (item) click(a, item, "confirm");
       } else if (a.stage === "confirm") {
         const button = confirmButtons(a).find(el => !a.priorButtons.has(el));
