@@ -135,10 +135,26 @@
   const durationItems = items + ",[role=option],tp-yt-paper-radio-button";
   const notices = "[role=status],[role=alert],tp-yt-paper-toast,yt-notification-action-renderer";
   function confirmButtons(a) {
-    const dialogs = controls(a, "yt-confirm-dialog-renderer,ytd-confirm-dialog-renderer,tp-yt-paper-dialog,[role=dialog]");
-    return dialogs.flatMap(dialog => all("button,tp-yt-paper-button,[role=button]", dialog))
-      .filter(el => visible(el) && (a.hide ? /^(hide|hide user|confirm|yes|ok)$/i :
-        /^(put user in timeout|timeout|time out|confirm|yes|ok)$/i).test(text(el)));
+    const selector = "yt-confirm-dialog-renderer,ytd-confirm-dialog-renderer,tp-yt-paper-dialog,[role=dialog]";
+    const dialogs = new Set(controls(a, selector));
+    for (const dialog of all(selector)) if (visible(dialog)) dialogs.add(dialog);
+    return [...dialogs].flatMap(dialog => all("button,tp-yt-paper-button,[role=button]", dialog))
+      .filter(el => visible(el) && (a.hide
+        ? /^(hide|hide user|hide user (on|from) (this |the )?channel|confirm|yes|ok)$/i
+        : /^((put|set) user (in|on) timeout|timeout|time out|confirm|yes|ok)$/i).test(text(el)));
+  }
+  function findNotice(a) {
+    const author = normalize(a.cmd.author);
+    const verb = a.hide ? "hidden" : "timed out";
+    const endings = a.hide ? ["", " from this channel", " on this channel", " from the channel"] : [""];
+    return all(notices).find(el => {
+      const label = text(el);
+      if (!visible(el) || label === a.before.get(el)) return false;
+      const message = normalize(label).replace(/[.!]$/, "");
+      if (a.hide ? /\bhid(den)?\b/.test(message) : /\btimed out\b/.test(message)) return true;
+      return endings.some(end => [" ", " was ", " is ", " has been "].some(join =>
+        message === author + join + verb + end));
+    });
   }
   function advance(a) {
     if (a.result) return a.result;
@@ -150,18 +166,10 @@
           a.seen.add(root);
         }
       });
+      const notice = findNotice(a);
+      if (notice) return finish(a, { ok: true, label: text(notice) });
       if (a.stage === "applied") {
-        // A dismissed popup or a row scrolling out of view is not evidence.
-        const notice = all(notices).find(el => {
-          const label = text(el);
-          const author = normalize(a.cmd.author);
-          const message = normalize(label).replace(/[.!]$/, "");
-          const verb = a.hide ? "hidden" : "timed out";
-          const endings = a.hide ? ["", " from this channel", " on this channel"] : [""];
-          return visible(el) && label !== a.before.get(el) && endings.some(end =>
-            [" ", " was ", " is ", " has been "].some(join => message === author + join + verb + end));
-        });
-        if (notice) return finish(a, { ok: true, label: text(notice) });
+        // Wait for the notice checked above.
       } else if (!a.row.isConnected || normalize(text(all("#author-name", a.row)[0])) !== normalize(a.cmd.author)) {
         return fail(a, "author row changed");
       } else if (a.stage === "menu") {
@@ -201,7 +209,8 @@
       const menu = row && all("#menu,#menu-button", row)[0];
       if (!menu) return { ok: false, error: "author row or menu not found" };
       const a = active = { owner, cmd, row, targets: new Set(), seen: new WeakSet(),
-        hide: cmd.type === "hideUser", deadline };
+        hide: cmd.type === "hideUser", deadline,
+        before: new Map(all(notices).filter(visible).map(el => [el, text(el)])) };
       a.observer = new MutationObserver(() => advance(a));
       a.timer = setTimeout(() => advance(a), Math.max(0, deadline - Date.now()));
       click(a, menu, "menu");
