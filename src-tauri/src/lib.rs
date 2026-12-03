@@ -7,6 +7,7 @@ mod server;
 mod settings;
 mod tabs;
 mod updater;
+mod youtube_bridge;
 
 use std::sync::Arc;
 
@@ -53,6 +54,7 @@ pub fn run() {
             downloads::download_cancel,
             downloads::download_dismiss,
             downloads::download_reveal,
+            youtube_bridge::open_youtube_bridge,
             tabs::tabs_ready,
             tabs::shell_theme,
             tabs::window_start_drag,
