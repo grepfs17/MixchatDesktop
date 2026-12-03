@@ -159,7 +159,8 @@
   }
 
   const items = "ytd-menu-service-item-renderer,yt-live-chat-menu-service-item-renderer,tp-yt-paper-item,[role=menuitem],button";
-  const notices = "[role=status],[role=alert],tp-yt-paper-toast,yt-notification-action-renderer";
+  const notices = "[role=status],[role=alert],tp-yt-paper-toast,yt-notification-action-renderer," +
+    "yt-live-chat-toast-renderer,ytd-toast-renderer";
   function durationButtons(a) {
     let best = null;
     for (const el of all("*")) {
@@ -203,6 +204,9 @@
       const label = text(el);
       if (!visible(el) || label === a.before.get(el)) return false;
       const message = normalize(label).replace(/[.!]$/, "");
+      // YouTube's channel-hide toast often omits the author name. Accept the
+      // specific phrase so a completed hide is not reported as an error.
+      if (a.hide && /hidden.*(from|on) (this |the )?(chat|channel)/.test(message)) return true;
       if (!message.includes(author)) return false;
       if (a.hide ? /\bhid(den)?\b/.test(message) : /\btimed out\b/.test(message)) return true;
       return endings.some(end => [" ", " was ", " is ", " has been "].some(join =>
