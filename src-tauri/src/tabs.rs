@@ -453,8 +453,52 @@ fn window_title(title: &str) -> String {
     }
 }
 
-fn content_init_script() -> String {
-    concat!(
+/// Adds the shell-owned bridge token to moderation requests. The token stays
+/// inside this closure instead of a page global. Only webviews created by the
+/// shell can prove they are the bridge owner.
+fn bridge_owner_header_script(token: &str) -> String {
+    let token = serde_json::to_string(token).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        r#"(function () {{
+  const token = {token};
+  if (!token) return;
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {{
+    try {{
+      const raw =
+        typeof input === 'string'
+          ? input
+          : input && typeof input.url === 'string'
+            ? input.url
+            : '';
+      const url = new URL(raw, window.location.href);
+      if (
+        url.origin === window.location.origin &&
+        url.pathname === '/api/youtube-moderation'
+      ) {{
+        const base =
+          (init && init.headers) ||
+          (typeof Request !== 'undefined' && input instanceof Request
+            ? input.headers
+            : undefined);
+        const headers = new Headers(base);
+        headers.set('x-mixchat-bridge-token', token);
+        init = Object.assign({{}}, init || {{}}, {{ headers }});
+      }}
+    }} catch (error) {{}}
+    return originalFetch(input, init);
+  }};
+}})();
+"#
+    )
+}
+
+fn content_init_script(bridge_token: Option<&str>) -> String {
+    let mut script = String::new();
+    if let Some(token) = bridge_token {
+        script.push_str(&bridge_owner_header_script(token));
+    }
+    script.push_str(concat!(
         r#"window.__MIXCHAT_SHELL__ = 'tauri';
 window.addEventListener('contextmenu', (event) => {
   // Without the injected menu there is nothing to show, so leave the
@@ -605,8 +649,8 @@ window.addEventListener('keydown', (event) => {
         include_str!("menu_ui.js"),
         "\n",
         include_str!("settings_ui.js"),
-    )
-    .to_string()
+    ));
+    script
 }
 
 /// Tauri's Linux runtime puts child webviews in a vertical `GtkBox`, where
@@ -685,10 +729,13 @@ fn add_content<R: Runtime>(
     let new_window_label = window_label.to_string();
     let new_window_origin = origin.clone();
     let (width, height) = content_bounds(window);
+    let bridge_token = app
+        .try_state::<Arc<ServerState>>()
+        .and_then(|state| state.bridge_token().map(str::to_owned));
 
     let webview = window.add_child(
         WebviewBuilder::new(label, WebviewUrl::External(url))
-            .initialization_script(content_init_script())
+            .initialization_script(content_init_script(bridge_token.as_deref()))
             .on_navigation(move |target| {
                 if target.origin().ascii_serialization() == origin {
                     if target.path() == "/desktop/twitch-login" {
@@ -1980,6 +2027,16 @@ mod tests {
         assert_eq!(clean_title("\u{202e}spoiled"), "spoiled");
         assert_eq!(clean_title("   "), "Mixchat");
         assert_eq!(clean_title(&"a".repeat(200)).len(), MAX_TITLE);
+    }
+
+    #[test]
+    fn content_init_script_injects_bridge_owner_header() {
+        let script = content_init_script(Some("bridge-token"));
+        assert!(script.contains("x-mixchat-bridge-token"));
+        assert!(script.contains("\"bridge-token\""));
+
+        let plain = content_init_script(None);
+        assert!(!plain.contains("x-mixchat-bridge-token"));
     }
 
     #[test]
