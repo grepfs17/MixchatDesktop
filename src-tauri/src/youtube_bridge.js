@@ -138,7 +138,7 @@
     const dialogs = controls(a, "yt-confirm-dialog-renderer,ytd-confirm-dialog-renderer,tp-yt-paper-dialog,[role=dialog]");
     return dialogs.flatMap(dialog => all("button,tp-yt-paper-button,[role=button]", dialog))
       .filter(el => visible(el) && (a.hide ? /^(hide|hide user|confirm|yes|ok)$/i :
-        /^(timeout|time out|confirm|yes|ok)$/i).test(text(el)));
+        /^(put user in timeout|timeout|time out|confirm|yes|ok)$/i).test(text(el)));
   }
   function advance(a) {
     if (a.result) return a.result;
@@ -166,7 +166,8 @@
         return fail(a, "author row changed");
       } else if (a.stage === "menu") {
         const item = controls(a, items).find(el => !a.priorButtons.has(el) && (a.hide
-          ? /^hide user (on|from) (this )?channel$/i : /^(timeout|time out)( user)?$/i).test(text(el)));
+          ? /^hide user (on|from) (this )?channel$/i
+          : /^(put|set) user (in|on) timeout$|^(timeout|time out)( user)?$/i).test(text(el)));
         if (item) click(a, item, a.hide ? "confirm" : "duration");
       } else if (a.stage === "duration") {
         const item = controls(a, durationItems).find(el => !a.priorButtons.has(el) && seconds(text(el)) === a.cmd.seconds);
