@@ -180,14 +180,16 @@
     const label = a.hide
       ? /^(hide|hide user|hide user (on|from) (this |the )?channel|confirm|yes|ok)$/i
       : /^((put|set) user (in|on) timeout|timeout|time out|confirm|yes|ok)$/i;
+    const labelText = el => text(el) || el.getAttribute?.("aria-label") || "";
+    const matches = el => label.test(labelText(el));
     const found = new Set(
       [...dialogs].flatMap(dialog => all("button,tp-yt-paper-button,[role=button]", dialog))
-        .filter(el => visible(el) && label.test(text(el))),
+        .filter(el => visible(el) && matches(el)),
     );
     if (!found.size) {
       for (const el of all("*")) {
         if (!menuElement(el) || !visible(el)) continue;
-        const textContent = text(el);
+        const textContent = text(el) || el.getAttribute?.("aria-label") || "";
         if (!textContent || textContent.length > 40 || !label.test(textContent)) continue;
         const target = clickable(el);
         if (target === el && !el.matches?.("button,a,input,option")) continue;
@@ -204,9 +206,14 @@
       const label = text(el);
       if (!visible(el) || label === a.before.get(el)) return false;
       const message = normalize(label).replace(/[.!]$/, "");
-      // YouTube's channel-hide toast often omits the author name. Accept the
-      // specific phrase so a completed hide is not reported as an error.
-      if (a.hide && /hidden.*(from|on) (this |the )?(chat|channel)/.test(message)) return true;
+      // YouTube's channel-hide toast often omits the author name and uses
+      // future tense. Accept the exact copy so a completed hide is not
+      // reported as an error. Other hide notices still require the author.
+      if (a.hide && (
+        /this user'?s messages will be hidden/.test(message) ||
+        (!/\bwill be\b/.test(message) &&
+          /hidden.*(from|on) (this |the )?(chat|channel)/.test(message))
+      )) return true;
       if (!message.includes(author)) return false;
       if (a.hide ? /\bhid(den)?\b/.test(message) : /\btimed out\b/.test(message)) return true;
       return endings.some(end => [" ", " was ", " is ", " has been "].some(join =>
