@@ -216,7 +216,8 @@ fn start_command_poll<R: Runtime>(
             let expires = chrono::Utc::now().timestamp_millis() + 6500;
             let Ok(response) = client
                 .get(format!("{origin}/api/youtube-bridge/commands"))
-                .query(&[("videoId", video), ("token", token.as_str())])
+                .query(&[("videoId", video)])
+                .header("x-mixchat-bridge-token", token.as_str())
                 .send()
                 .await
             else {
@@ -370,8 +371,12 @@ fn open_login_window<R: Runtime>(
                 false
             })
             .on_new_window(move |target, _features| {
-                if let Some(window) = popup_app.get_webview_window(&popup_label) {
-                    let _ = window.navigate(target);
+                if is_login_host(&target) || is_youtube_host(&target) {
+                    if let Some(window) = popup_app.get_webview_window(&popup_label) {
+                        let _ = window.navigate(target);
+                    }
+                } else {
+                    crate::open_external_url(&popup_app, &target);
                 }
                 NewWindowResponse::Deny
             })

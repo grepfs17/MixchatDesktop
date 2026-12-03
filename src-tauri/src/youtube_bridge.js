@@ -203,6 +203,7 @@
       const label = text(el);
       if (!visible(el) || label === a.before.get(el)) return false;
       const message = normalize(label).replace(/[.!]$/, "");
+      if (!message.includes(author)) return false;
       if (a.hide ? /\bhid(den)?\b/.test(message) : /\btimed out\b/.test(message)) return true;
       return endings.some(end => [" ", " was ", " is ", " has been "].some(join =>
         message === author + join + verb + end));
