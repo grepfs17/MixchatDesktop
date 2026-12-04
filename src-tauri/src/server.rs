@@ -372,7 +372,16 @@ impl ServerState {
                 }
             }
             let ready = !supervised || self.ready.load(Ordering::SeqCst);
-            if ready && http_ok(&self.config.host, self.config.port) {
+            // Packaged/local bundles serve the app themselves, so probe the
+            // root the first webview load requests and warm its render. Dev
+            // points at an external server where the first render can take
+            // seconds, so keep its probe cheap.
+            let probe = if self.config.mode == Mode::Dev {
+                "/api/parent-domain"
+            } else {
+                "/"
+            };
+            if ready && http_ok(&self.config.host, self.config.port, probe) {
                 // Re-check liveness after the 200: the child must still own
                 // the process slot we spawned.
                 if supervised && self.child.lock().unwrap().is_none() {
@@ -385,7 +394,9 @@ impl ServerState {
                 self.attempts.store(0, Ordering::SeqCst);
                 return Ok(());
             }
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            // The sidecar is ready within ~150 ms, so poll tightly. Waiting a
+            // fixed 250 ms per attempt adds most of that latency back.
+            tokio::time::sleep(Duration::from_millis(25)).await;
         }
         Err(format!(
             "timed out waiting for http://{}:{}",
@@ -585,7 +596,7 @@ fn port_in_use(host: &str, port: u16) -> bool {
     TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
 }
 
-fn http_ok(host: &str, port: u16) -> bool {
+fn http_ok(host: &str, port: u16, path: &str) -> bool {
     let host = health_host(host);
     let Some(address) = resolve_addr(host, port) else {
         return false;
@@ -594,20 +605,36 @@ fn http_ok(host: &str, port: u16) -> bool {
         return false;
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
-    let request = format!(
-        "GET /api/parent-domain HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
-    );
+    // Probing the app root (when `path` is "/") warms the module graph and the
+    // first render, which the window would otherwise pay for right after the
+    // health check returns.
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
     if stream.write_all(request.as_bytes()).is_err() {
         return false;
     }
-    let mut buffer = [0u8; 64];
-    match stream.read(&mut buffer) {
-        Ok(read) if read > 0 => {
-            let status = &buffer[..read];
-            status.starts_with(b"HTTP/1.1 200") || status.starts_with(b"HTTP/1.0 200")
-        }
-        _ => false,
+    let mut buffer = [0u8; 4096];
+    let Ok(read) = stream.read(&mut buffer) else {
+        return false;
+    };
+    if read == 0 {
+        return false;
     }
+    let status = &buffer[..read];
+    let ok = status.starts_with(b"HTTP/1.1 200") || status.starts_with(b"HTTP/1.0 200");
+    if !ok {
+        return false;
+    }
+    // Drain the rest so the server finishes the render instead of writing into
+    // a socket closed mid-response. The cap keeps a runaway page bounded.
+    let mut drained = read;
+    while drained < 1 << 20 {
+        match stream.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => drained += read,
+            Err(_) => break,
+        }
+    }
+    true
 }
 
 #[cfg(test)]
@@ -686,19 +713,38 @@ mod tests {
     #[test]
     fn http_ok_accepts_200_response() {
         let (port, responder) = respond_once("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
-        assert!(http_ok("127.0.0.1", port));
+        assert!(http_ok("127.0.0.1", port, "/"));
+        responder.join().expect("join responder");
+    }
+
+    #[test]
+    fn http_ok_probes_the_app_root() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind responder");
+        let port = listener.local_addr().expect("responder address").port();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let responder = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept probe");
+            let mut buffer = [0u8; 512];
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+            let _ = sender.send(request);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        });
+        assert!(http_ok("127.0.0.1", port, "/"));
+        let request = receiver.recv().expect("captured request");
+        assert!(request.starts_with("GET / HTTP/1.1"), "got {request:?}");
         responder.join().expect("join responder");
     }
 
     #[test]
     fn http_ok_rejects_error_response() {
         let (port, responder) = respond_once("HTTP/1.1 503 Service Unavailable\r\n\r\n");
-        assert!(!http_ok("127.0.0.1", port));
+        assert!(!http_ok("127.0.0.1", port, "/"));
         responder.join().expect("join responder");
     }
 
     #[test]
     fn http_ok_rejects_closed_port() {
-        assert!(!http_ok("127.0.0.1", unused_port()));
+        assert!(!http_ok("127.0.0.1", unused_port(), "/"));
     }
 }
