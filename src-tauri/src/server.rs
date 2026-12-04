@@ -610,7 +610,6 @@ fn http_ok(host: &str, port: u16, path: &str, budget: Duration) -> bool {
     let Ok(mut stream) = TcpStream::connect_timeout(&address, connect_timeout) else {
         return false;
     };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(800).min(budget)));
     // Probing the app root (when `path` is "/") warms the module graph and the
     // first render, which the window would otherwise pay for right after the
     // health check returns.
@@ -619,6 +618,13 @@ fn http_ok(host: &str, port: u16, path: &str, budget: Duration) -> bool {
         return false;
     }
     let mut buffer = [0u8; 4096];
+    // Connecting can consume most of the budget, so cap the status read with
+    // what is actually left instead of the budget captured at entry.
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return false;
+    }
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(800).min(remaining)));
     let Ok(read) = stream.read(&mut buffer) else {
         return false;
     };
