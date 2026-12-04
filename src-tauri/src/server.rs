@@ -754,7 +754,8 @@ mod tests {
         let started = Instant::now();
         assert!(http_ok("127.0.0.1", port, "/", Duration::from_millis(200)));
         let elapsed = started.elapsed();
-        stop.send(()).expect("stop responder");
+        // The responder may have already stopped and dropped the receiver.
+        let _ = stop.send(());
         responder.join().expect("join responder");
         assert!(
             elapsed < Duration::from_secs(2),
