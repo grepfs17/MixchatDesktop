@@ -71,6 +71,52 @@
   const text = el => (el?.textContent || "").replace(/\s+/g, " ").trim();
   const normalize = name => name.trim().replace(/^@/, "").toLowerCase();
   const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
+
+  // The signed-in popout can render an AutoMod hold from its initial page
+  // data, before any get_live_chat response passes through the fetch wrapper.
+  // Read the renderer's raw data back from the DOM so the server still sees it.
+  let lastAutoModScan = 0;
+  function scanAutoMod() {
+    const owner = session();
+    if (!owner) return;
+    const now = Date.now();
+    if (now - lastAutoModScan < 2000) return;
+    lastAutoModScan = now;
+    const root = all("yt-live-chat-app")[0] || all("yt-live-chat-renderer")[0] || document;
+    const viewerName = root.viewerName ||
+      all("yt-live-chat-item-list-renderer", root)[0]?.viewerName;
+    for (const el of all("yt-live-chat-auto-mod-message-renderer", root)) {
+      const data = el.data;
+      if (!data?.autoModeratedItem) continue;
+      // Keep only the fields the server parses. Polymer may attach extra
+      // non-JSON state that would break the bridge's eval serialization.
+      const item = {
+        id: data.id,
+        timestampUsec: data.timestampUsec,
+        headerText: data.headerText,
+        autoModeratedItem: data.autoModeratedItem,
+        moderationButtons: data.moderationButtons,
+      };
+      events.push({
+        kind: "messages",
+        videoId: owner.video,
+        href,
+        response: {
+          continuationContents: {
+            liveChatContinuation: {
+              viewerName: el.viewerName || viewerName || undefined,
+              actions: [{
+                addChatItemAction: {
+                  item: { liveChatAutoModMessageRenderer: item },
+                },
+              }],
+            },
+          },
+        },
+      });
+    }
+  }
+
   const rows = "yt-live-chat-text-message-renderer,yt-live-chat-paid-message-renderer," +
     "yt-live-chat-membership-item-renderer,yt-live-chat-paid-sticker-renderer";
   function findRow(author) {
@@ -268,7 +314,7 @@
 
   window.__MIXCHAT_BRIDGE_ACTION__ = {
     session,
-    drain() { return events.splice(0); },
+    drain() { scanAutoMod(); return events.splice(0); },
     handback(owner) { if (matches(owner)) location.assign(owner.href); },
     start(owner, cmd, deadline) {
       if (!matches(owner) || Date.now() >= deadline) return { ok: false, error: "chat changed" };
