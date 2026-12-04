@@ -382,6 +382,60 @@ fn app_origin<R: Runtime>(app: &AppHandle<R>) -> String {
         .unwrap_or_default()
 }
 
+/// Twitch's web OAuth authorize page. Development runs the external Mixchat
+/// web server, so the login must stay in the app's webview tree. Opening it in
+/// the system browser loses the `oauth_state` cookie and the callback fails
+/// with "Invalid state parameter".
+fn is_twitch_oauth_url(url: &tauri::Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("id.twitch.tv")
+        && url.path().trim_end_matches('/') == "/oauth2/authorize"
+}
+
+/// Hosts Twitch can visit while it signs the user in and grants the app. Only
+/// used after a Twitch OAuth URL started the in-app flow.
+fn is_twitch_login_host(url: &tauri::Url) -> bool {
+    match url.host_str() {
+        Some("id.twitch.tv") | Some("passport.twitch.tv") => true,
+        Some("www.twitch.tv") | Some("twitch.tv") => matches!(
+            url.path().trim_end_matches('/'),
+            "" | "/login" | "/signup" | "/verify"
+        ),
+        _ => false,
+    }
+}
+
+/// Opens the Twitch OAuth popup with a usable size. wry's `Allow` response
+/// drops the size requested by `window.open` on GTK, which leaves the login
+/// window at its minimum dimensions. The builder keeps the opener webview so
+/// the popup shares cookies and retains `window.opener`.
+#[cfg(target_os = "linux")]
+fn open_twitch_oauth_window<R: Runtime>(
+    app: &AppHandle<R>,
+    target: tauri::Url,
+    features: tauri::webview::NewWindowFeatures,
+) -> Option<tauri::WebviewWindow<R>> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let label = format!("twitch-oauth-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    let size = features
+        .size()
+        .unwrap_or_else(|| LogicalSize::new(600.0, 760.0));
+    match WebviewWindowBuilder::new(app, label, WebviewUrl::External(target))
+        .window_features(features)
+        .title("Log in to Twitch")
+        .theme(Some(tauri::Theme::Dark))
+        .inner_size(size.width, size.height)
+        .min_inner_size(400.0, 500.0)
+        .build()
+    {
+        Ok(window) => Some(window),
+        Err(error) => {
+            eprintln!("[twitch-oauth] failed to open: {error}");
+            None
+        }
+    }
+}
+
 fn content_url<R: Runtime>(app: &AppHandle<R>, target: Option<&str>) -> tauri::Url {
     let base: tauri::Url = server_url(app)
         .parse()
@@ -684,6 +738,14 @@ fn add_content<R: Runtime>(
     let new_window_app = app.clone();
     let new_window_label = window_label.to_string();
     let new_window_origin = origin.clone();
+    // Dev runs the web build of Mixchat, so Twitch uses the web OAuth flow.
+    // Packaged and local builds sign in with the Device Code Grant instead.
+    let oauth_in_app = app
+        .try_state::<Arc<ServerState>>()
+        .is_some_and(|state| state.mode() == crate::config::Mode::Dev);
+    let oauth_flow = Arc::new(AtomicBool::new(false));
+    let navigation_oauth_flow = oauth_flow.clone();
+    let new_window_oauth_flow = oauth_flow.clone();
     let (width, height) = content_bounds(window);
 
     let webview = window.add_child(
@@ -691,6 +753,8 @@ fn add_content<R: Runtime>(
             .initialization_script(content_init_script())
             .on_navigation(move |target| {
                 if target.origin().ascii_serialization() == origin {
+                    // The callback (or any app page) ends the OAuth navigation.
+                    navigation_oauth_flow.store(false, Ordering::Relaxed);
                     if target.path() == "/desktop/twitch-login" {
                         let _ = crate::open_twitch_login(&navigation_app);
                         return false;
@@ -709,10 +773,23 @@ fn add_content<R: Runtime>(
                     }
                     return true;
                 }
+                if oauth_in_app {
+                    // Popup blockers can turn the OAuth window into a full-page
+                    // navigation. Keep the whole Twitch sign-in chain in this
+                    // webview so it shares the state cookie with the callback.
+                    if is_twitch_oauth_url(target) {
+                        navigation_oauth_flow.store(true, Ordering::Relaxed);
+                        return true;
+                    }
+                    if navigation_oauth_flow.load(Ordering::Relaxed) && is_twitch_login_host(target)
+                    {
+                        return true;
+                    }
+                }
                 crate::open_external_url(&navigation_app, target);
                 false
             })
-            .on_new_window(move |target, _features| {
+            .on_new_window(move |target, features| {
                 if target.origin().ascii_serialization() == new_window_origin {
                     if target.path() == "/desktop/twitch-login" {
                         let _ = crate::open_twitch_login(&new_window_app);
@@ -732,6 +809,25 @@ fn add_content<R: Runtime>(
                     }
                     create_tab(&new_window_app, &new_window_label, Some(target.to_string()));
                     return NewWindowResponse::Deny;
+                }
+                if oauth_in_app
+                    && (is_twitch_oauth_url(&target)
+                        || (new_window_oauth_flow.load(Ordering::Relaxed)
+                            && is_twitch_login_host(&target)))
+                {
+                    // The popup must share this webview's cookie jar and keep
+                    // `window.opener` so Mixchat can receive the session and
+                    // close it. GTK needs an explicit size, so build the window
+                    // there instead of letting wry use its default.
+                    #[cfg(target_os = "linux")]
+                    if let Some(window) =
+                        open_twitch_oauth_window(&new_window_app, target.clone(), features)
+                    {
+                        return NewWindowResponse::Create { window };
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    let _ = features;
+                    return NewWindowResponse::Allow;
                 }
                 crate::open_external_url(&new_window_app, &target);
                 NewWindowResponse::Deny
@@ -2022,6 +2118,32 @@ mod tests {
 
         let unsafe_name: tauri::Url = "http://localhost:3000/channel/a%2Fb".parse().unwrap();
         assert_eq!(channel_from_url(&unsafe_name), None);
+    }
+
+    #[test]
+    fn detects_the_twitch_oauth_sign_in_chain() {
+        let authorize: tauri::Url = "https://id.twitch.tv/oauth2/authorize?client_id=x"
+            .parse()
+            .unwrap();
+        assert!(is_twitch_oauth_url(&authorize));
+        assert!(is_twitch_login_host(&authorize));
+
+        let passport: tauri::Url = "https://passport.twitch.tv/login".parse().unwrap();
+        assert!(!is_twitch_oauth_url(&passport));
+        assert!(is_twitch_login_host(&passport));
+
+        let verify: tauri::Url = "https://www.twitch.tv/verify".parse().unwrap();
+        assert!(is_twitch_login_host(&verify));
+
+        let channel: tauri::Url = "https://www.twitch.tv/somechannel".parse().unwrap();
+        assert!(!is_twitch_oauth_url(&channel));
+        assert!(!is_twitch_login_host(&channel));
+
+        let lookalike: tauri::Url = "https://id.twitch.tv.example/oauth2/authorize"
+            .parse()
+            .unwrap();
+        assert!(!is_twitch_oauth_url(&lookalike));
+        assert!(!is_twitch_login_host(&lookalike));
     }
 
     #[test]

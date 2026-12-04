@@ -344,6 +344,11 @@ known-safe keys are forwarded to the spawned server.
 The hosted website's Twitch and Google web client secrets are never embedded.
 The build guard fails if they appear.
 
+`pnpm dev` runs the external Mixchat web build, so Twitch uses the web OAuth
+flow. The shell keeps that login inside its webviews. Opening it in the system
+browser loses the `oauth_state` cookie and the callback fails with "Invalid
+state parameter".
+
 ## License
 
 Licensed under AGPL-3.0, same as [Mixchat](https://github.com/grepfs17/Mixchat).
