@@ -381,7 +381,8 @@ impl ServerState {
             } else {
                 "/"
             };
-            if ready && http_ok(&self.config.host, self.config.port, probe) {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if ready && http_ok(&self.config.host, self.config.port, probe, remaining) {
                 // Re-check liveness after the 200: the child must still own
                 // the process slot we spawned.
                 if supervised && self.child.lock().unwrap().is_none() {
@@ -596,15 +597,20 @@ fn port_in_use(host: &str, port: u16) -> bool {
     TcpStream::connect_timeout(&address, Duration::from_millis(300)).is_ok()
 }
 
-fn http_ok(host: &str, port: u16, path: &str) -> bool {
+fn http_ok(host: &str, port: u16, path: &str, budget: Duration) -> bool {
+    if budget.is_zero() {
+        return false;
+    }
+    let deadline = Instant::now() + budget;
     let host = health_host(host);
     let Some(address) = resolve_addr(host, port) else {
         return false;
     };
-    let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_millis(400)) else {
+    let connect_timeout = Duration::from_millis(400).min(budget);
+    let Ok(mut stream) = TcpStream::connect_timeout(&address, connect_timeout) else {
         return false;
     };
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(800).min(budget)));
     // Probing the app root (when `path` is "/") warms the module graph and the
     // first render, which the window would otherwise pay for right after the
     // health check returns.
@@ -625,9 +631,16 @@ fn http_ok(host: &str, port: u16, path: &str) -> bool {
         return false;
     }
     // Drain the rest so the server finishes the render instead of writing into
-    // a socket closed mid-response. The cap keeps a runaway page bounded.
+    // a socket closed mid-response. The size cap bounds a runaway page and the
+    // startup budget bounds a server that trickles bytes, so this check cannot
+    // outlive wait_for_health's deadline.
     let mut drained = read;
     while drained < 1 << 20 {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(800).min(remaining)));
         match stream.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => drained += read,
@@ -713,8 +726,40 @@ mod tests {
     #[test]
     fn http_ok_accepts_200_response() {
         let (port, responder) = respond_once("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
-        assert!(http_ok("127.0.0.1", port, "/"));
+        assert!(http_ok("127.0.0.1", port, "/", Duration::from_secs(1)));
         responder.join().expect("join responder");
+    }
+
+    #[test]
+    fn http_ok_drain_stops_when_the_budget_expires() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind responder");
+        let port = listener.local_addr().expect("responder address").port();
+        let (stop, stopped) = std::sync::mpsc::channel();
+        let responder = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept probe");
+            let mut buffer = [0u8; 512];
+            let _ = stream.read(&mut buffer);
+            if stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").is_err() {
+                return;
+            }
+            // Trickle body bytes so the drain can only end on its budget.
+            while stopped.try_recv().is_err() {
+                if stream.write_all(b"x").is_err() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        });
+
+        let started = Instant::now();
+        assert!(http_ok("127.0.0.1", port, "/", Duration::from_millis(200)));
+        let elapsed = started.elapsed();
+        stop.send(()).expect("stop responder");
+        responder.join().expect("join responder");
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "drain ignored the budget: {elapsed:?}"
+        );
     }
 
     #[test]
@@ -730,7 +775,7 @@ mod tests {
             let _ = sender.send(request);
             let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
         });
-        assert!(http_ok("127.0.0.1", port, "/"));
+        assert!(http_ok("127.0.0.1", port, "/", Duration::from_secs(1)));
         let request = receiver.recv().expect("captured request");
         assert!(request.starts_with("GET / HTTP/1.1"), "got {request:?}");
         responder.join().expect("join responder");
@@ -739,12 +784,17 @@ mod tests {
     #[test]
     fn http_ok_rejects_error_response() {
         let (port, responder) = respond_once("HTTP/1.1 503 Service Unavailable\r\n\r\n");
-        assert!(!http_ok("127.0.0.1", port, "/"));
+        assert!(!http_ok("127.0.0.1", port, "/", Duration::from_secs(1)));
         responder.join().expect("join responder");
     }
 
     #[test]
     fn http_ok_rejects_closed_port() {
-        assert!(!http_ok("127.0.0.1", unused_port(), "/"));
+        assert!(!http_ok(
+            "127.0.0.1",
+            unused_port(),
+            "/",
+            Duration::from_secs(1)
+        ));
     }
 }
