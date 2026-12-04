@@ -87,8 +87,10 @@ client ID and never receives the secret. The secret guard still runs on the
 patched bundle and only allows the secret declared in `.env.desktop`.
 
 A user-supplied client uses that user's Google Cloud project and quota. It does
-not change the loopback redirect URI, so the Google client must register
-`http://localhost:<port>/auth/youtube/callback` for the same port.
+not change the loopback redirect URI. Google's **Desktop app** client type
+accepts loopback redirects without a redirect URI field, so a desktop client
+needs no extra registration. A **Web application** client would need
+`http://localhost:<port>/auth/youtube/callback` registered for the same port.
 
 ## Auth handoff
 
@@ -140,9 +142,14 @@ web secrets and the guard refuses to proceed.
   origins, so their pages are rejected before app commands are dispatched.
 - The Google credentials help window loads a static `file://` page with no
   scripts. Its links are handed to the system browser.
-- Navigation away from localhost is cancelled and opened in the system browser.
-  App-origin `window.open` targets open in a new tab, external ones in the
-  system browser.
+- Navigation away from localhost is normally cancelled and opened in the
+  system browser. Development builds make one exception: after a Twitch OAuth
+  authorize URL starts the sign-in flow, pages on `id.twitch.tv` and
+  `passport.twitch.tv`, plus Twitch's login, signup, and verify paths, stay in
+  the tab webview for up to ten minutes so the `oauth_state` cookie survives. The injected shell scripts (shortcuts, menu,
+  downloads, dialogs) return early unless the page origin is the local Mixchat
+  server, and remote origins still have no command permissions. App-origin
+  `window.open` targets open in a new tab, external ones in the system browser.
 - The server sidecar is started by Rust. The sidecar name and arguments are fixed
   at build time.
 - The shell holds every loopback address the window hostname resolves to that

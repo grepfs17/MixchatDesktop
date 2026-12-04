@@ -51,13 +51,14 @@ System Settings, Privacy & Security.
   activation page in an in-app window and also signs the embedded player in.
 - **YouTube OAuth credentials** in the menu lets you use your own Google OAuth
   client instead of the one bundled with the app. Create an OAuth client of
-  type **Desktop app**, add `http://localhost:3000/auth/youtube/callback` as a
-  redirect URI, then paste its client ID and secret. The credentials are stored
-  in the app data folder and the local server restarts. Sign in to YouTube
-  again after switching clients. The item is hidden in builds that set
-  `PUBLIC_TWITCH_ONLY=true`. **YouTube credentials help** in the same menu, or
-  the link in the dialog, opens a step-by-step guide. The guide links back to
-  the credentials dialog.
+  type **Desktop app**, then paste its client ID and secret. Desktop-app
+  clients accept loopback redirects without a redirect URI field, so there is
+  nothing to register for `http://localhost:3000/auth/youtube/callback`. The
+  credentials are stored in the app data folder and the local server restarts.
+  Sign in to YouTube again after switching clients. The item is hidden in
+  builds that set `PUBLIC_TWITCH_ONLY=true`. **YouTube credentials help** in
+  the same menu, or the link in the dialog, opens a step-by-step guide. The
+  guide links back to the credentials dialog.
 - The right-click menu can restart the server, open the current log file, and
   open the Twitch login help.
 
@@ -125,10 +126,12 @@ Fill in `.env.desktop`:
 These two values are baked as defaults. End users can replace them at runtime
 from the **YouTube OAuth credentials** menu item, which writes
 `youtube-credentials.json` to the app data folder and restarts the local
-server. A custom client must register the matching loopback redirect URI.
+server. Desktop-app OAuth clients accept loopback redirects without
+registering a redirect URI, so custom clients need no extra setup.
 
 Redirect URIs must stay on `http://localhost:3000/auth/...` unless you rebuild
-Mixchat with matching values.
+Mixchat with matching values. If you use a **Web application** client instead
+of Desktop app, register the exact redirect URI in Google Cloud.
 
 Build the local server bundle and fetch the Node sidecar:
 
@@ -138,12 +141,17 @@ pnpm tauri:prepare
 
 ### Run
 
-Run Mixchat's dev server in one terminal:
+Run Mixchat's dev server in one terminal with the desktop-only routes enabled:
 
 ```bash
 # inside ../Mixchat
-pnpm dev
+MIXCHAT_DESKTOP_DEV=1 pnpm dev
 ```
+
+The flag keeps `/api/desktop/open` and the Google handoff routes available for
+the shell. Without it they return 404, so a normal web dev session does not
+expose them. On PowerShell, set it first with
+`$env:MIXCHAT_DESKTOP_DEV="1"` and run `pnpm dev`.
 
 Start the shell against it in another terminal:
 
@@ -345,10 +353,12 @@ The hosted website's Twitch and Google web client secrets are never embedded.
 The build guard fails if they appear.
 
 `pnpm dev` runs the external Mixchat web build, so Twitch uses the web OAuth
-flow. The shell keeps that login inside its webviews. Opening it in the system
-browser loses the `oauth_state` cookie and the callback fails with "Invalid
-state parameter". Google still uses the desktop system-browser handoff in dev,
-where the Mixchat server enables those routes for development.
+flow. The shell keeps that login inside its webviews for a bounded window (ten
+minutes), and the injected shell scripts only run on the local Mixchat origin.
+Opening it in the system browser loses the `oauth_state` cookie and the
+callback fails with "Invalid state parameter". Google still uses the desktop
+system-browser handoff in dev, where the Mixchat dev server enables those
+routes only with `MIXCHAT_DESKTOP_DEV=1`.
 
 ## License
 

@@ -278,8 +278,24 @@ pub(crate) fn close_twitch_login_windows<R: tauri::Runtime>(app: &AppHandle<R>) 
     }
 }
 
+/// Writes a static child-window page inside the app data directory. A shared
+/// temp directory lets another local user pre-create a symlink at a predictable
+/// name and redirect the write.
+fn write_static_page<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    name: &str,
+    contents: &str,
+) -> tauri::Result<tauri::Url> {
+    let directory = crate::config::exe_anchored(app.path().app_data_dir()?);
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join(name);
+    std::fs::write(&path, contents)?;
+    tauri::Url::from_file_path(&path)
+        .map_err(|_| tauri::Error::InvalidWebviewUrl("static page path"))
+}
+
 /// Opens the Google OAuth setup guide in a child webview. The page is written
-/// to a temp file so it needs no IPC or network request.
+/// to the app data directory so it needs no IPC or network request.
 pub(crate) fn open_youtube_help<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let base = app
         .try_state::<Arc<ServerState>>()
@@ -287,10 +303,11 @@ pub(crate) fn open_youtube_help<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri:
         .unwrap_or_else(|| "http://localhost:3000".to_string());
     let redirect_uri = format!("{}/auth/youtube/callback", base.trim_end_matches('/'));
     let credentials_url = format!("{}/desktop/youtube-credentials", base.trim_end_matches('/'));
-    let path = std::env::temp_dir().join("mixchat-youtube-help.html");
-    std::fs::write(&path, settings::help_html(&redirect_uri, &credentials_url))?;
-    let url = tauri::Url::from_file_path(&path)
-        .map_err(|_| tauri::Error::InvalidWebviewUrl("YouTube help page path"))?;
+    let url = write_static_page(
+        app,
+        "youtube-help.html",
+        &settings::help_html(&redirect_uri, &credentials_url),
+    )?;
 
     if let Some(window) = app.get_webview_window("youtube-help") {
         let _ = window.navigate(url);
@@ -340,10 +357,7 @@ pub(crate) fn open_youtube_help<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri:
 /// file and loaded over `file://` so the page needs no IPC or custom protocol.
 pub(crate) fn open_about<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let version = app.package_info().version.to_string();
-    let path = std::env::temp_dir().join("mixchat-about.html");
-    std::fs::write(&path, about_html(&version))?;
-    let url = tauri::Url::from_file_path(&path)
-        .map_err(|_| tauri::Error::InvalidWebviewUrl("about page path"))?;
+    let url = write_static_page(app, "about.html", &about_html(&version))?;
 
     if let Some(window) = app.get_webview_window("about") {
         let _ = window.navigate(url);

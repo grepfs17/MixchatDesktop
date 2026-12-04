@@ -259,7 +259,8 @@
   }
 
   async function save() {
-    if (busy || !available) return;    const clientId = fields.clientId.value.trim();
+    if (busy || !available) return;
+    const clientId = fields.clientId.value.trim();
     const clientSecret = fields.clientSecret.value.trim();
     if (!clientId) {
       setStatus("Enter a Google OAuth client ID.", "error");
@@ -304,9 +305,15 @@
 
   async function clear() {
     if (busy || !available) return;
-    if (!window.confirm("Remove the custom OAuth client and use the built-in one?")) {
+    if (typeof window.__MIXCHAT_CONFIRM__ !== "function") {
+      setStatus("Could not open the confirmation dialog.", "error");
       return;
     }
+    const confirmed = await window.__MIXCHAT_CONFIRM__(
+      "Remove the custom OAuth client and use the built-in one?",
+      { confirmLabel: "Remove", destructive: true },
+    );
+    if (!confirmed) return;
 
     setBusy(true);
     setStatus("Removing custom credentials...", "");
@@ -336,7 +343,10 @@
   }
 
   function close() {
-    if (!overlay) return;
+    // Escape, the overlay, and the close button all land here. Keep the dialog
+    // mounted while a save or clear is restarting the server so the result is
+    // still visible.
+    if (busy || !overlay) return;
     overlay.remove();
     overlay = null;
     panel = null;
@@ -497,7 +507,7 @@
           },
           "Google Cloud credentials page",
         ),
-        ", add the redirect URI below, then paste the client ID and secret here.",
+        ", then paste the client ID and secret here. Desktop-app clients accept the loopback redirect below without registering it.",
       ),
       el(
         "p",
@@ -528,9 +538,9 @@
       el(
         "p",
         { className: "mxc-settings-hint" },
-        "Redirect URI: ",
+        "Loopback redirect URI: ",
         redirect,
-        ". Google treats desktop-app client secrets as non-confidential. The value is stored on this computer and is never shown again after saving.",
+        ". No registration is needed for a Desktop app client. Google treats desktop-app client secrets as non-confidential. The value is stored on this computer and is never shown again after saving.",
       ),
       el(
         "p",

@@ -42,9 +42,28 @@
   cursor: pointer;
 }
 .mxc-alert-ok:hover { background: var(--color-bg-tertiary, #1c1c20); }
-.mxc-alert-ok:focus-visible {
+.mxc-alert-ok:focus-visible,
+.mxc-alert-cancel:focus-visible,
+.mxc-alert-confirm:focus-visible {
   outline: 2px solid var(--color-accent, #9e4073);
   outline-offset: 2px;
+}
+.mxc-alert-actions { gap: 8px; }
+.mxc-alert-cancel,
+.mxc-alert-confirm {
+  padding: 6px 16px;
+  border: 1px solid var(--color-border-medium, #2a2a32);
+  border-radius: var(--radius-md, 0);
+  background: var(--color-bg-hover, #292930);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.mxc-alert-cancel:hover,
+.mxc-alert-confirm:hover { background: var(--color-bg-tertiary, #1c1c20); }
+.mxc-alert-confirm[data-variant="danger"] {
+  border-color: color-mix(in srgb, var(--color-notification-error, #ef4444) 55%, transparent);
+  color: var(--color-notification-error, #ef4444);
 }
 `;
 
@@ -90,6 +109,77 @@
     ok.focus();
   }
 
+  // tauri-plugin-dialog also replaces window.confirm with an async IPC call,
+  // so the boolean guard passes even when the dialog is denied. Render the
+  // prompt in the page and resolve the user's actual choice.
+  let activeConfirm = null;
+
+  function showConfirm(message, options) {
+    const settings = options || {};
+    const text = String(message ?? "");
+    const host = document.body || document.documentElement;
+    if (!host) {
+      console.error(text);
+      return Promise.resolve(false);
+    }
+    if (activeConfirm) activeConfirm(false);
+    ensureStyle();
+
+    const dialog = document.createElement("dialog");
+    dialog.className = "mxc-alert";
+    dialog.setAttribute("aria-label", "Mixchat confirmation");
+
+    const body = document.createElement("p");
+    body.className = "mxc-alert-body";
+    body.textContent = text;
+
+    const actions = document.createElement("div");
+    actions.className = "mxc-alert-actions";
+
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "mxc-alert-cancel";
+    cancel.textContent = settings.cancelLabel || "Cancel";
+
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "mxc-alert-confirm";
+    confirm.textContent = settings.confirmLabel || "Confirm";
+    if (settings.destructive) confirm.dataset.variant = "danger";
+
+    const result = new Promise((resolve) => {
+      dialog.addEventListener("close", () => {
+        if (activeConfirm === finish) activeConfirm = null;
+        dialog.remove();
+        resolve(dialog.returnValue === "confirm");
+      });
+    });
+
+    function finish(value) {
+      if (!dialog.open) return;
+      dialog.close(value ? "confirm" : "cancel");
+    }
+
+    cancel.addEventListener("click", () => finish(false));
+    confirm.addEventListener("click", () => finish(true));
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      finish(false);
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) finish(false);
+    });
+
+    actions.append(cancel, confirm);
+    dialog.append(body, actions);
+    host.appendChild(dialog);
+    dialog.showModal();
+    cancel.focus();
+    activeConfirm = finish;
+    return result;
+  }
+
   window.__MIXCHAT_ALERT__ = showAlert;
+  window.__MIXCHAT_CONFIRM__ = showConfirm;
   window.alert = (message) => showAlert(message);
 })();

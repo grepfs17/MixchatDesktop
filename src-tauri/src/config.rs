@@ -251,7 +251,7 @@ impl AppConfig {
     }
 }
 
-fn exe_anchored(path: PathBuf) -> PathBuf {
+pub(crate) fn exe_anchored(path: PathBuf) -> PathBuf {
     if path.is_absolute() {
         return path;
     }

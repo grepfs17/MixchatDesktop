@@ -84,12 +84,12 @@
     <li>Open the <a href="https://console.cloud.google.com/projectcreate">Google Cloud project page</a> and create a project, or select an existing one.</li>
     <li>Open the <a href="https://console.cloud.google.com/apis/credentials/consent">OAuth consent screen</a>. Choose <strong>External</strong>, fill in the app name and support email, and add the scopes Mixchat requests. If the app stays in Testing, add each Google account that will sign in as a test user.</li>
     <li>Open <a href="https://console.cloud.google.com/apis/credentials">Credentials</a>, choose <strong>Create credentials</strong>, then <strong>OAuth client ID</strong>.</li>
-    <li>Choose <strong>Desktop app</strong> as the application type. If Google shows a redirect URI field, add the URI below.</li>
+    <li>Choose <strong>Desktop app</strong> as the application type. Desktop-app clients accept loopback redirects without a redirect URI field, so there is nothing to register. A <strong>Web application</strong> client would need the exact URI below instead.</li>
     <li>Copy the client ID and client secret into the Mixchat <strong>YouTube OAuth credentials</strong> dialog.</li>
   </ol>
 
   <div class="callout">
-    <div class="callout-label">Redirect URI</div>
+    <div class="callout-label">Loopback redirect URI</div>
     <code>{{REDIRECT_URI}}</code>
   </div>
 

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::webview::{NewWindowResponse, WebviewBuilder, WebviewWindowBuilder};
@@ -20,6 +21,10 @@ pub(crate) const SCHEME: &str = "mixchat-tabs";
 /// Query parameter that marks a page as loaded by the desktop shell.
 const SHELL_QUERY: &str = "mixchat-shell";
 const MAX_TITLE: usize = 120;
+/// How long a Twitch OAuth navigation may stay inside the content webview.
+/// Without a deadline, abandoning the login would keep Twitch pages allowed in
+/// that webview indefinitely.
+const TWITCH_OAUTH_FLOW_TTL_MS: u64 = 10 * 60 * 1000;
 
 /// Owns every workspace window and the tabs inside it.
 pub struct Tabs {
@@ -405,6 +410,21 @@ fn is_twitch_login_host(url: &tauri::Url) -> bool {
     }
 }
 
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn oauth_flow_active(started_ms: u64, current_ms: u64) -> bool {
+    started_ms != 0 && current_ms.saturating_sub(started_ms) < TWITCH_OAUTH_FLOW_TTL_MS
+}
+
+fn twitch_oauth_flow_active(flow: &AtomicU64) -> bool {
+    oauth_flow_active(flow.load(Ordering::Relaxed), now_ms())
+}
+
 /// Opens the Twitch OAuth popup with a usable size. wry's `Allow` response
 /// drops the size requested by `window.open` on GTK, which leaves the login
 /// window at its minimum dimensions. The builder keeps the opener webview so
@@ -507,8 +527,12 @@ fn window_title(title: &str) -> String {
     }
 }
 
-fn content_init_script() -> String {
-    concat!(
+fn content_init_script(origin: &str) -> String {
+    let origin = serde_json::to_string(origin).unwrap_or_else(|_| "\"\"".to_string());
+    format!(
+        "(() => {{\n  const appOrigin = {};\n  if (window.location.origin !== appOrigin) return;\n{}\n}})();",
+        origin,
+        concat!(
         r#"window.__MIXCHAT_SHELL__ = 'tauri';
 window.addEventListener('contextmenu', (event) => {
   // Without the injected menu there is nothing to show, so leave the
@@ -661,8 +685,7 @@ window.addEventListener('keydown', (event) => {
         include_str!("menu_ui.js"),
         "\n",
         include_str!("settings_ui.js"),
-    )
-    .to_string()
+    ))
 }
 
 /// Tauri's Linux runtime puts child webviews in a vertical `GtkBox`, where
@@ -745,18 +768,18 @@ fn add_content<R: Runtime>(
     let oauth_in_app = app
         .try_state::<Arc<ServerState>>()
         .is_some_and(|state| state.mode() == crate::config::Mode::Dev);
-    let oauth_flow = Arc::new(AtomicBool::new(false));
+    let oauth_flow = Arc::new(AtomicU64::new(0));
     let navigation_oauth_flow = oauth_flow.clone();
     let new_window_oauth_flow = oauth_flow.clone();
     let (width, height) = content_bounds(window);
 
     let webview = window.add_child(
         WebviewBuilder::new(label, WebviewUrl::External(url))
-            .initialization_script(content_init_script())
+            .initialization_script(content_init_script(&origin))
             .on_navigation(move |target| {
                 if target.origin().ascii_serialization() == origin {
                     // The callback (or any app page) ends the OAuth navigation.
-                    navigation_oauth_flow.store(false, Ordering::Relaxed);
+                    navigation_oauth_flow.store(0, Ordering::Relaxed);
                     if target.path() == "/desktop/twitch-login" {
                         let _ = crate::open_twitch_login(&navigation_app);
                         return false;
@@ -780,10 +803,11 @@ fn add_content<R: Runtime>(
                     // navigation. Keep the whole Twitch sign-in chain in this
                     // webview so it shares the state cookie with the callback.
                     if is_twitch_oauth_url(target) {
-                        navigation_oauth_flow.store(true, Ordering::Relaxed);
+                        navigation_oauth_flow.store(now_ms(), Ordering::Relaxed);
                         return true;
                     }
-                    if navigation_oauth_flow.load(Ordering::Relaxed) && is_twitch_login_host(target)
+                    if twitch_oauth_flow_active(&navigation_oauth_flow)
+                        && is_twitch_login_host(target)
                     {
                         return true;
                     }
@@ -812,9 +836,12 @@ fn add_content<R: Runtime>(
                     create_tab(&new_window_app, &new_window_label, Some(target.to_string()));
                     return NewWindowResponse::Deny;
                 }
+                if oauth_in_app && is_twitch_oauth_url(&target) {
+                    new_window_oauth_flow.store(now_ms(), Ordering::Relaxed);
+                }
                 if oauth_in_app
                     && (is_twitch_oauth_url(&target)
-                        || (new_window_oauth_flow.load(Ordering::Relaxed)
+                        || (twitch_oauth_flow_active(&new_window_oauth_flow)
                             && is_twitch_login_host(&target)))
                 {
                     // The popup must share this webview's cookie jar and keep
@@ -2146,6 +2173,22 @@ mod tests {
             .unwrap();
         assert!(!is_twitch_oauth_url(&lookalike));
         assert!(!is_twitch_login_host(&lookalike));
+    }
+
+    #[test]
+    fn twitch_oauth_flow_expires() {
+        let now = 1_000_000;
+        assert!(!oauth_flow_active(0, now));
+        assert!(oauth_flow_active(now, now));
+        assert!(oauth_flow_active(now - TWITCH_OAUTH_FLOW_TTL_MS + 1, now));
+        assert!(!oauth_flow_active(now - TWITCH_OAUTH_FLOW_TTL_MS, now));
+    }
+
+    #[test]
+    fn content_scripts_only_run_on_the_app_origin() {
+        let script = content_init_script("http://localhost:3000");
+        assert!(script.contains("const appOrigin = \"http://localhost:3000\";"));
+        assert!(script.contains("window.location.origin !== appOrigin"));
     }
 
     #[test]
