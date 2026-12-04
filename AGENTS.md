@@ -79,6 +79,7 @@ sidecar, which prefers `process.env` over the baked values.
 - `src-tauri/src/menu.rs` - custom HTML menu overlay (`show_menu`), the `show_context_menu` / `menu_action` / `read_clipboard_text` commands, and the flat menu item list
 - `src-tauri/src/downloads.rs` - takes over same-origin downloads, streams them to the Downloads folder with webview cookies, and serves the progress/panel commands
 - `src-tauri/src/downloads_ui.js` - injected download panel and anchor click interception, concatenated into the initialization script
+- `src-tauri/src/alert_ui.js` - injected in-page alert, replacing the dialog plugin's denied `window.alert` override
 - `src-tauri/src/menu_ui.js` - injected menu overlay (render, focus restore, modal keys, clipboard actions), concatenated into the initialization script
 - `src-tauri/src/settings.rs` - user YouTube OAuth credentials: validation, atomic storage, commands, and the runtime override forwarded to the sidecar
 - `src-tauri/src/settings_ui.js` - injected credential dialog, concatenated into the initialization script

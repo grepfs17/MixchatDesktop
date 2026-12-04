@@ -654,6 +654,8 @@ window.addEventListener('keydown', (event) => {
         "\n",
         include_str!("downloads_ui.js"),
         "\n",
+        include_str!("alert_ui.js"),
+        "\n",
         include_str!("resize_ui.js"),
         "\n",
         include_str!("menu_ui.js"),
