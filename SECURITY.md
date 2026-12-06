@@ -183,13 +183,14 @@ The helper script is embedded in the Rust binary and paths are passed as
 arguments. The zip is verified before it reaches the helper.
 
 The NSIS installer, AppImage, and macOS DMG are still not Authenticode,
-Apple-signed, or notarized, so Windows SmartScreen, Linux desktops, and
-Gatekeeper may warn or block the first manual install. On macOS the app is
-unsigned, so the user must open it once via right-click, Open, and confirm in
-System Settings. Updater artifacts are signed separately, and the updater
-verifies that signature before running the installer, replacing the AppImage,
-or replacing the app bundle. The updater runs from Rust, so it does not add any
-Tauri IPC permission to the webview.
+Developer ID signed, or notarized, so Windows SmartScreen, Linux desktops, and
+Gatekeeper may warn or block the first manual install. The macOS app is ad-hoc
+signed, so Gatekeeper shows its unidentified-developer prompt instead of
+reporting the app as damaged. The user opens it once via right-click, Open, and
+confirms in System Settings. Updater artifacts are signed separately, and the
+updater verifies that signature before running the installer, replacing the
+AppImage, or replacing the app bundle. The updater runs from Rust, so it does
+not add any Tauri IPC permission to the webview.
 
 If the update signing key is lost, existing installs cannot verify new
 artifacts. Rotating the public key in the app requires shipping the new key

@@ -39,9 +39,10 @@ The Linux AppImage is unsigned. Run it directly, after `chmod +x` if needed.
 Data and logs live under `~/.local/share/xyz.grepfs.mixchat` and
 `~/.local/state/xyz.grepfs.mixchat/logs`.
 
-The macOS build is an unsigned arm64 DMG for macOS 13.5 or newer. Gatekeeper
-blocks the first launch, so right-click the app, choose Open, then allow it in
-System Settings, Privacy & Security.
+The macOS build is an ad-hoc signed arm64 DMG for macOS 13.5 or newer. There is
+no Developer ID signature or notarization, so Gatekeeper blocks the first
+launch. Right-click the app, choose Open, then allow it in System Settings,
+Privacy & Security.
 
 ## Using Mixchat
 
@@ -49,6 +50,12 @@ System Settings, Privacy & Security.
   **Check for updates** in the right-click menu.
 - Google sign-in opens in the system browser. Twitch sign-in opens the
   activation page in an in-app window and also signs the embedded player in.
+- **Use official YouTube chat embed** in the chat settings opens the real
+  YouTube chat popout in a frameless window placed over the split chat panel.
+  It follows the active tab and the workspace window, and it keeps its own
+  YouTube sign-in so site-only moderation actions work. The panel toolbar also
+  has **Open in browser**. On Linux, exact placement needs an X11 session
+  because Wayland compositors do not let apps position windows.
 - **YouTube OAuth credentials** in the menu lets you use your own Google OAuth
   client instead of the one bundled with the app. Create an OAuth client of
   type **Desktop app**, then paste its client ID and secret. Desktop-app
@@ -151,7 +158,9 @@ MIXCHAT_DESKTOP_DEV=1 pnpm dev
 The flag keeps `/api/desktop/open` and the Google handoff routes available for
 the shell. Without it they return 404, so a normal web dev session does not
 expose them. On PowerShell, set it first with
-`$env:MIXCHAT_DESKTOP_DEV="1"` and run `pnpm dev`.
+`$env:MIXCHAT_DESKTOP_DEV="1"` and run `pnpm dev`. This flag belongs to the
+Mixchat dev server. `.env.desktop` in this repo only configures
+`pnpm server:build`, so adding the flag there does not affect `pnpm dev`.
 
 Start the shell against it in another terminal:
 
@@ -236,9 +245,12 @@ Output:
 - `src-tauri/target/release/bundle/dmg/Mixchat-<version>_aarch64.dmg`
 - `src-tauri/target/release/bundle/macos/Mixchat.app.tar.gz` and `.sig`
 
-`release:macos` runs `pnpm tauri:prepare` once and fails if the DMG or updater
-signature is missing. Builds use Apple Silicon because the bundled Node sidecar
-requires macOS 13.5 or newer. There is no Developer ID signing or notarization.
+`release:macos` runs `pnpm tauri:prepare` once and fails if the DMG, updater
+signature, or app bundle signature is missing. Builds use Apple Silicon because
+the bundled Node sidecar requires macOS 13.5 or newer. There is no Developer ID
+signing or notarization. The bundle is ad-hoc signed (`signingIdentity: "-"`)
+without the hardened runtime so the Node sidecar can keep using JIT, which
+avoids Gatekeeper's "app is damaged" error for downloaded builds.
 
 ### Updates
 
@@ -294,6 +306,11 @@ signed with the old key migrates them.
   `unstable` multi-webview API. Hidden tabs are kept alive, and native mute
   uses WebView2's `IsMuted`, WebKitGTK's `is-muted`, or macOS media suspension.
   The tab strip is served from the `mixchat-tabs` custom protocol.
+- `youtube_chat.rs` gives each content tab an undecorated YouTube popout window
+  owned by its workspace window. The Mixchat page reports the split-panel
+  rectangle, and the shell keeps the window aligned while the tab, split, and
+  workspace window move. The remote window is outside the capability list, so
+  it has no IPC surface.
 - The window loads `MIXCHAT_URL` (default `http://localhost:3000`). Keep the
   host and port aligned with OAuth redirect URIs.
 - Server data lives in the Tauri app data directory. Logs are available from

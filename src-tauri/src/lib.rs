@@ -7,6 +7,7 @@ mod server;
 mod settings;
 mod tabs;
 mod updater;
+mod youtube_chat;
 
 use std::sync::Arc;
 
@@ -68,7 +69,9 @@ pub fn run() {
             tabs::tabs_cycle,
             tabs::tabs_select_index,
             tabs::tab_meta,
-            tabs::open_stream_player
+            tabs::open_stream_player,
+            youtube_chat::youtube_chat_sync,
+            youtube_chat::youtube_chat_detach
         ])
         .setup(|app| {
             app.handle().set_theme(Some(tauri::Theme::Dark));
@@ -77,6 +80,7 @@ pub fn run() {
             downloads::init_tls();
             app.manage(downloads::Downloads::new(&app_config.url));
             app.manage(tabs::Tabs::new());
+            app.manage(youtube_chat::YouTubeChats::default());
             let auto_update =
                 app_config.mode == config::Mode::Packaged && updater::updates_supported();
             let logger = Arc::new(Logger::new(&app_config.log_dir)?);

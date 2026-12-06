@@ -73,6 +73,9 @@ const macosDir = path.join(
 const images = existsSync(dmgDir)
   ? readdirSync(dmgDir).filter((name) => name.endsWith(".dmg"))
   : [];
+const appBundles = existsSync(macosDir)
+  ? readdirSync(macosDir).filter((name) => name.endsWith(".app"))
+  : [];
 const updaterBundles = existsSync(macosDir)
   ? readdirSync(macosDir).filter((name) => name.endsWith(".app.tar.gz"))
   : [];
@@ -87,6 +90,22 @@ if (updaterBundles.length === 0) {
   );
   process.exit(1);
 }
+
+// Ad-hoc signing keeps Gatekeeper from reporting a downloaded build as
+// "damaged". Without a bundle signature macOS refuses to launch it at all.
+const appBundle =
+  appBundles.length > 0 ? path.join(macosDir, appBundles[0]) : null;
+const codeResources = appBundle
+  ? path.join(appBundle, "Contents", "_CodeSignature", "CodeResources")
+  : null;
+if (!codeResources || !existsSync(codeResources)) {
+  console.error(
+    "[release-macos] app bundle is not signed (missing Contents/_CodeSignature). " +
+      'Set bundle.macOS.signingIdentity to "-" or a Developer ID identity.',
+  );
+  process.exit(1);
+}
+
 const signature = `${updaterBundles[0]}.sig`;
 if (!existsSync(path.join(macosDir, signature))) {
   console.error(

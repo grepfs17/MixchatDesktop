@@ -15,7 +15,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use crate::server::ServerState;
 
 /// Height of the injected tab strip in logical pixels.
-const TAB_BAR_HEIGHT: f64 = 38.0;
+pub(crate) const TAB_BAR_HEIGHT: f64 = 38.0;
 /// Custom scheme that serves the tab strip document.
 pub(crate) const SCHEME: &str = "mixchat-tabs";
 /// Query parameter that marks a page as loaded by the desktop shell.
@@ -202,7 +202,7 @@ impl Tabs {
             .map(|workspace| workspace.active.clone())
     }
 
-    fn active_webview(&self, window: &str) -> Option<String> {
+    pub(crate) fn active_webview(&self, window: &str) -> Option<String> {
         let state = self.lock();
         let workspace = state.workspaces.get(window)?;
         workspace
@@ -210,6 +210,24 @@ impl Tabs {
             .iter()
             .find(|tab| tab.id == workspace.active)
             .map(|tab| tab.webview.clone())
+    }
+
+    fn is_active_webview(&self, webview_label: &str) -> bool {
+        let state = self.lock();
+        for workspace in state.workspaces.values() {
+            if workspace
+                .tabs
+                .iter()
+                .any(|tab| tab.webview == webview_label)
+            {
+                return workspace
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.id == workspace.active)
+                    .is_some_and(|tab| tab.webview == webview_label);
+            }
+        }
+        false
     }
 
     fn view(&self, window: &str) -> Option<TabsView> {
@@ -692,7 +710,7 @@ window.addEventListener('keydown', (event) => {
 /// absolute bounds are ignored. Configure the box packing so the strip keeps
 /// its height and the active content fills the rest.
 #[cfg(target_os = "linux")]
-fn configure_linux_webview<R: Runtime>(webview: &Webview<R>, strip: bool) {
+pub(crate) fn configure_linux_webview<R: Runtime>(webview: &Webview<R>, strip: bool) {
     let _ = webview.with_webview(move |platform| {
         use gtk::prelude::*;
         let inner = platform.inner();
@@ -776,6 +794,11 @@ fn add_content<R: Runtime>(
     let webview = window.add_child(
         WebviewBuilder::new(label, WebviewUrl::External(url))
             .initialization_script(content_init_script(&origin))
+            .on_page_load(|webview, payload| {
+                if payload.event() == tauri::webview::PageLoadEvent::Started {
+                    crate::youtube_chat::detach_for_content(webview.app_handle(), webview.label());
+                }
+            })
             .on_navigation(move |target| {
                 if target.origin().ascii_serialization() == origin {
                     // The callback (or any app page) ends the OAuth navigation.
@@ -969,10 +992,18 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, target: Option<String>) -> Resul
     let resize_app = app.clone();
     let resize_window = window_label.clone();
     window.on_window_event(move |event| match event {
+        WindowEvent::Moved(_) => {
+            crate::youtube_chat::reposition_for_window(&resize_app, &resize_window);
+        }
+        WindowEvent::Focused(true) => {
+            crate::youtube_chat::show_active_for_window(&resize_app, &resize_window);
+        }
         WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
             layout_workspace(&resize_app, &resize_window);
+            crate::youtube_chat::reposition_for_window(&resize_app, &resize_window);
         }
         WindowEvent::Destroyed => {
+            crate::youtube_chat::close_for_window(&resize_app, &resize_window);
             if let Some(manager) = resize_app.try_state::<Tabs>() {
                 manager.remove_workspace(&resize_window);
             }
@@ -1074,9 +1105,12 @@ pub(crate) fn select_tab<R: Runtime>(app: &AppHandle<R>, window_label: &str, tab
     }
     if let Some(webview) = app.get_webview(&selected) {
         let _ = webview.show();
-        let _ = webview.set_focus();
     }
     layout_workspace(app, window_label);
+    crate::youtube_chat::set_active_content(app, window_label, &selected);
+    if let Some(webview) = app.get_webview(&selected) {
+        let _ = webview.set_focus();
+    }
     sync_workspace(app, window_label);
 }
 
@@ -1098,7 +1132,7 @@ fn build_tab<R: Runtime>(
             window_label,
             Tab {
                 id: tab_id.clone(),
-                webview: label,
+                webview: label.clone(),
                 title: "Mixchat".to_string(),
                 muted: false,
             },
@@ -1120,6 +1154,9 @@ fn build_tab<R: Runtime>(
                 let _ = webview.hide();
             }
             layout_workspace(app, window_label);
+            if manager.active_id(window_label).as_deref() == Some(tab_id.as_str()) {
+                crate::youtube_chat::set_active_content(app, window_label, &label);
+            }
             sync_workspace(app, window_label);
             Ok(())
         }
@@ -1159,11 +1196,13 @@ pub(crate) fn close_tab<R: Runtime>(app: &AppHandle<R>, window_label: &str, tab_
     match manager.close_tab(window_label, tab_id) {
         CloseOutcome::Missing => {}
         CloseOutcome::CloseWindow => {
+            crate::youtube_chat::close_for_window(app, window_label);
             if let Some(window) = app.get_window(window_label) {
                 let _ = window.close();
             }
         }
         CloseOutcome::Closed { next, removed } => {
+            crate::youtube_chat::detach_for_content(app, &removed);
             if let Some(webview) = app.get_webview(&removed) {
                 let _ = webview.close();
             }
@@ -1228,6 +1267,13 @@ pub(crate) fn active_content_label<R: Runtime>(
     let manager = tabs(app)?;
     let window = manager.window_for_shell(shell_label)?;
     manager.active_webview(&window)
+}
+
+/// Whether a content webview is the visible tab of its workspace. The YouTube
+/// overlay follows the tab, so it stays hidden while its page is in the
+/// background.
+pub(crate) fn is_active_content<R: Runtime>(app: &AppHandle<R>, content_label: &str) -> bool {
+    tabs(app).is_some_and(|manager| manager.is_active_webview(content_label))
 }
 
 pub(crate) fn close_active_tab<R: Runtime>(app: &AppHandle<R>, webview_label: &str) {
