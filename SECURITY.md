@@ -8,11 +8,11 @@ section of the [README](./README.md).
 
 The desktop app is a locally run Tauri shell around the Mixchat Astro server.
 The end user owns the machine and can read every file the app ships, including
-the server bundle and the Node sidecar. Therefore **any value baked into the
+the server bundle and the Bun sidecar. Therefore **any value baked into the
 build must be assumed public**. Encryption or obfuscation only delays
 extraction.
 
-The app also bundles a Node runtime. Treat it like any other executable in the
+The app also bundles a Bun runtime. Treat it like any other executable in the
 installer, AppImage, or DMG. The server binds to `127.0.0.1` by default and the
 webview loads a loopback origin.
 
@@ -111,11 +111,11 @@ The system browser never receives them.
 ## Build guard
 
 `scripts/check-secrets.mjs` fails the build if any confidential value reaches
-the bundle. It runs at the end of `pnpm server:build` and `pnpm tauri:prepare`,
-and can be run standalone:
+the bundle. It runs at the end of `bun run server:build` and
+`bun run tauri:prepare`, and can be run standalone:
 
 ```bash
-pnpm check:secrets
+bun run check:secrets
 ```
 
 It scans the compiled output for:
@@ -157,9 +157,9 @@ web secrets and the guard refuses to proceed.
   IPv6-only listener on `localhost` cannot answer the window origin.
 - `POST /api/desktop/open` only exists in desktop builds, accepts only `http(s)`
   URLs, and spawns the system browser. It never navigates the webview.
-- The Node child runs in its own process group or job object so it is killed with
+- The Bun child runs in its own process group or job object so it is killed with
   the app.
-- Portable builds keep `mixchat-node`, the server bundle, and all app data next
+- Portable builds keep `mixchat-bun`, the server bundle, and all app data next
   to the executable. Extract the zip to a folder the user controls. Do not place
   it in a shared or world-writable location, since anyone who can write there
   could replace the sidecar.

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnvFile } from "./env.mjs";
 import { runSecretCheck } from "./check-secrets.mjs";
-import { runPnpm } from "./pnpm.mjs";
+import { runBun } from "./bun.mjs";
 import {
   YOUTUBE_CLIENT_ID_SENTINEL,
   YOUTUBE_CLIENT_SECRET_SENTINEL,
@@ -51,7 +51,7 @@ if (desktopMode) {
   );
 }
 
-const res = runPnpm(["--dir", mixchatRoot, "build"], { env });
+const res = runBun(["--bun", "--cwd", mixchatRoot, "run", "build"], { env });
 if ((res.status ?? 1) !== 0) process.exit(res.status ?? 1);
 
 // Refuse to continue if confidential secrets (the hosted site's Twitch/Google

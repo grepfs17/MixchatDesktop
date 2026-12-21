@@ -35,16 +35,10 @@ jobs:
           ref: ${{ env.MIXCHAT_REF }}
           path: Mixchat
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: 12
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: lts/*
-          cache: pnpm
+          bun-version: 1.5.0
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -54,17 +48,17 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Cache Node sidecar downloads
+      - name: Cache Bun sidecar downloads
         uses: actions/cache@v5
         with:
-          path: src-tauri/.cache/node
-          key: node-sidecar-${{ runner.os }}
+          path: src-tauri/.cache/bun
+          key: bun-sidecar-${{ runner.os }}
 
       - name: Install dependencies
         shell: bash
         run: |
-          pnpm install
-          pnpm --dir Mixchat install
+          bun install
+          (cd Mixchat && bun install)
 
       - name: Enable desktop build profile
         shell: bash
@@ -83,14 +77,14 @@ jobs:
       - name: Read version
         id: version
         shell: bash
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(bun -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Guard tag against package.json version
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          version="$(node -p "require('./package.json').version")"
+          version="$(bun -p "require('./package.json').version")"
           if [ "$tag" != "$version" ]; then
             echo "Tag v$tag does not match package.json version $version" >&2
             exit 1
@@ -105,7 +99,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm release
+        run: bun run release
 
       - name: Collect artifacts
         shell: bash
@@ -166,16 +160,10 @@ jobs:
             pkg-config \
             libwebkit2gtk-4.1-dev
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: 12
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: lts/*
-          cache: pnpm
+          bun-version: 1.5.0
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -185,16 +173,16 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Cache Node sidecar downloads
+      - name: Cache Bun sidecar downloads
         uses: actions/cache@v5
         with:
-          path: src-tauri/.cache/node
-          key: node-sidecar-${{ runner.os }}
+          path: src-tauri/.cache/bun
+          key: bun-sidecar-${{ runner.os }}
 
       - name: Install dependencies
         run: |
-          pnpm install
-          pnpm --dir Mixchat install
+          bun install
+          (cd Mixchat && bun install)
 
       - name: Enable desktop build profile
         env:
@@ -213,7 +201,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          version="$(node -p "require('./package.json').version")"
+          version="$(bun -p "require('./package.json').version")"
           if [ "$tag" != "$version" ]; then
             echo "Tag v$tag does not match package.json version $version" >&2
             exit 1
@@ -221,13 +209,13 @@ jobs:
 
       - name: Read version
         id: version
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(bun -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Build AppImage
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm release:linux
+        run: bun run release:linux
 
       - name: Collect artifacts
         run: |
@@ -260,16 +248,10 @@ jobs:
           ref: ${{ env.MIXCHAT_REF }}
           path: Mixchat
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          version: 12
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: lts/*
-          cache: pnpm
+          bun-version: 1.5.0
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -279,16 +261,16 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Cache Node sidecar downloads
+      - name: Cache Bun sidecar downloads
         uses: actions/cache@v5
         with:
-          path: src-tauri/.cache/node
-          key: node-sidecar-${{ runner.os }}
+          path: src-tauri/.cache/bun
+          key: bun-sidecar-${{ runner.os }}
 
       - name: Install dependencies
         run: |
-          pnpm install
-          pnpm --dir Mixchat install
+          bun install
+          (cd Mixchat && bun install)
 
       - name: Enable desktop build profile
         env:
@@ -307,7 +289,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           tag="${GITHUB_REF_NAME#v}"
-          version="$(node -p "require('./package.json').version")"
+          version="$(bun -p "require('./package.json').version")"
           if [ "$tag" != "$version" ]; then
             echo "Tag v$tag does not match package.json version $version" >&2
             exit 1
@@ -315,13 +297,13 @@ jobs:
 
       - name: Read version
         id: version
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+        run: echo "version=$(bun -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Build DMG
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm release:macos
+        run: bun run release:macos
 
       - name: Collect artifacts
         run: |
@@ -429,7 +411,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.checksums.outputs.version }}
           REPO: ${{ github.repository }}
-        run: node scripts/make-latest-json.mjs --dist dist
+        run: bun scripts/make-latest-json.mjs --dist dist
 
       - name: Create GitHub release
         env:

@@ -219,7 +219,7 @@ impl ServerState {
 
         if !entry.is_file() {
             return Err(format!(
-                "server build not found at {}. Run pnpm tauri:prepare first.",
+                "server build not found at {}. Run bun run tauri:prepare first.",
                 entry.display()
             ));
         }
@@ -461,7 +461,7 @@ fn sidecar_path() -> Result<PathBuf, String> {
     } else {
         directory
     };
-    let path = directory.join("mixchat-node");
+    let path = directory.join("mixchat-bun");
     #[cfg(windows)]
     let path = {
         let mut path = path;

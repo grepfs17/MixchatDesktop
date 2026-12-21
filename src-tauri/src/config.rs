@@ -132,7 +132,7 @@ impl AppConfig {
         let server_entry = match mode {
             Mode::Dev => None,
             Mode::Local => {
-                // Local mode only runs from a source checkout (pnpm start /
+                // Local mode only runs from a source checkout (bun start /
                 // tauri dev). Resolve the repo root without embedding the
                 // build machine's absolute path in release binaries.
                 #[cfg(debug_assertions)]
@@ -183,8 +183,8 @@ impl AppConfig {
         // already exported must not be overwritten here.
         //
         // Only allowlisted keys from `.env` files are forwarded: a planted
-        // file could otherwise set NODE_OPTIONS / LD_PRELOAD / OPENSSL_CONF
-        // and execute code inside the sidecar under a clean binary.
+        // file could otherwise set NODE_OPTIONS / BUN_OPTIONS / LD_PRELOAD /
+        // OPENSSL_CONF and execute code inside the sidecar under a clean binary.
         let mut env: HashMap<String, String> = file_env
             .into_iter()
             .filter(|(key, value)| {
@@ -300,14 +300,15 @@ fn validate_packaged_url(url: &str, port: u16) -> Result<(), String> {
     Ok(())
 }
 
-/// Keys from `.env` files that may be forwarded to the Node sidecar.
+/// Keys from `.env` files that may be forwarded to the Bun sidecar.
 ///
 /// The child also inherits the process environment; this allowlist only
 /// gates values loaded from disk so a planted `.env` cannot inject
-/// interpreters (`NODE_OPTIONS`, `LD_PRELOAD`, `OPENSSL_CONF`, …).
+/// interpreters (`NODE_OPTIONS`, `BUN_OPTIONS`, `LD_PRELOAD`, `OPENSSL_CONF`, …).
 fn is_sidecar_env_key(key: &str) -> bool {
     const DENIED_PREFIXES: &[&str] = &[
         "NODE_",
+        "BUN_",
         "LD_",
         "DYLD_",
         "OPENSSL_",
@@ -389,6 +390,8 @@ mod tests {
     fn allowlist_rejects_code_execution_keys() {
         assert!(!is_sidecar_env_key("NODE_OPTIONS"));
         assert!(!is_sidecar_env_key("NODE_REPL_EXTERNAL_MODULE"));
+        assert!(!is_sidecar_env_key("BUN_OPTIONS"));
+        assert!(!is_sidecar_env_key("BUN_INSTALL_CACHE_DIR"));
         assert!(!is_sidecar_env_key("LD_PRELOAD"));
         assert!(!is_sidecar_env_key("LD_LIBRARY_PATH"));
         assert!(!is_sidecar_env_key("DYLD_INSERT_LIBRARIES"));

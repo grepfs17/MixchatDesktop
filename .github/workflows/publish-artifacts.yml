@@ -38,12 +38,17 @@ jobs:
       - name: List artifacts
         run: ls -la dist
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
       - name: Generate updater manifest
         env:
           TAG: ${{ inputs.tag }}
           VERSION: ${{ inputs.tag }}
           REPO: ${{ github.repository }}
-        run: node scripts/make-latest-json.mjs --dist dist
+        run: bun scripts/make-latest-json.mjs --dist dist
 
       - name: Upload assets to release
         env:

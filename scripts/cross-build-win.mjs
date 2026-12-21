@@ -18,7 +18,7 @@ const cacheRoot = path.join(os.homedir(), ".cache", "mixchat-tauri");
 
 if (process.platform !== "linux") {
   console.error(
-    "[cross-win] This script is for Linux. On Windows run: pnpm tauri:build:portable",
+    "[cross-win] This script is for Linux. On Windows run: bun run tauri:build:portable",
   );
   process.exit(1);
 }
@@ -48,10 +48,10 @@ function run(command, args, env = {}) {
   }
 }
 
-run("node", ["scripts/build-mixchat.mjs"]);
-run("node", ["scripts/prepare-mixchat.mjs"]);
-run("node", ["scripts/prepare-tauri.mjs"]);
-run("node", ["scripts/fetch-node.mjs"], {
+run(process.execPath, ["scripts/build-mixchat.mjs"]);
+run(process.execPath, ["scripts/prepare-mixchat.mjs"]);
+run(process.execPath, ["scripts/prepare-tauri.mjs"]);
+run(process.execPath, ["scripts/fetch-bun.mjs"], {
   TAURI_ENV_TARGET_TRIPLE: target,
 });
 
@@ -100,4 +100,4 @@ run("docker", [
   containerScript,
 ]);
 
-run("node", ["scripts/make-portable.mjs", "--target", target]);
+run(process.execPath, ["scripts/make-portable.mjs", "--target", target]);

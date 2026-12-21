@@ -2,7 +2,7 @@
 
 ## Overview
 
-**MixchatDesktop** is a Tauri 2 desktop shell for Mixchat. A Rust shell (`src-tauri/`) spawns the Mixchat Astro server as a bundled Node sidecar (`mixchat-node`), waits for it to answer on `http://localhost:3000`, and opens the UI in system webviews (WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS). Each native window hosts a tab strip and one webview per stream tab. The Mixchat source is consumed from the sibling checkout `../Mixchat` (https://github.com/grepfs17/Mixchat) and is not forked here. Distribution: Windows NSIS installer and portable zip, Linux AppImage, macOS arm64 DMG.
+**MixchatDesktop** is a Tauri 2 desktop shell for Mixchat. A Rust shell (`src-tauri/`) spawns the Mixchat Astro server on a bundled Bun sidecar (`mixchat-bun`), waits for it to answer on `http://localhost:3000`, and opens the UI in system webviews (WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS). Each native window hosts a tab strip and one webview per stream tab. The Mixchat source is consumed from the sibling checkout `../Mixchat` (https://github.com/grepfs17/Mixchat) and is not forked here. Distribution: Windows NSIS installer and portable zip, Linux AppImage, macOS arm64 DMG.
 - Build, run, and configuration details in README.md
 - Threat model and what ships inside binaries in SECURITY.md
 
@@ -17,12 +17,12 @@
 - Add comments only when necessary. Keep them concise and easy to read, and explain non-obvious intent instead of restating the code.
 
 ## Command execution
-- Use always pnpm, avoid npm commands. In case of using npx use pnpx or pnpm dlx instead.
+- Use always bun, avoid npm commands. In case of using npx use bunx or bun x instead.
 - Prefer running code, tests, and checks over guessing.
 - Read complete errors, logs, and stack traces before fixing them.
 - For Rust changes run `cargo check` and `cargo test` inside `src-tauri/` before reporting done.
 - The secret guard (`scripts/check-secrets.mjs`) runs in every packaging path and must pass. It never prints secret values, keep it that way.
-- Never spawn `pnpm.cmd` (or any `.cmd`/`.bat`) directly from Node `child_process` without going through `scripts/pnpm.mjs`. Modern Node refuses that spawn (CVE-2024-27980, `spawn EINVAL`) and the failure is silent.
+- Spawn Bun synchronously through `scripts/bun.mjs` so failed starts are reported consistently. Bun is a native executable, so no `cmd.exe` wrapper is needed on Windows.
 - Update README.md when scripts, commands, or the architecture described there change.
 
 ## Environment Variables
@@ -38,7 +38,7 @@ Shell runtime keys (read by `src-tauri/src/config.rs`, forwarded to the sidecar 
 | `MIXCHAT_CONFIG` | Explicit desktop `.env` file |
 | `MIXCHAT_MODE` | `dev`, `local`, or `packaged` (normally inferred) |
 
-Build-time keys (`.env.desktop`, see `.env.desktop.example`, baked into the Mixchat bundle by `pnpm server:build`):
+Build-time keys (`.env.desktop`, see `.env.desktop.example`, baked into the Mixchat bundle by `bun run server:build`):
 
 | Variable | Purpose |
 |----------|---------|
@@ -57,21 +57,21 @@ sidecar, which prefers `process.env` over the baked values.
 
 | Command | Purpose |
 |---------|---------|
-| `pnpm dev` | Tauri dev mode against an external Mixchat dev server |
-| `pnpm start` | Run the shell in local mode against the prepared bundle |
-| `pnpm server:build` | Build the Mixchat bundle and prepare it (path patching) |
-| `pnpm tauri:prepare` | Full prep: server bundle, resources, jsdom, Node sidecar |
-| `pnpm tauri:build` | Installer for the host platform (NSIS on Windows, AppImage on Linux, DMG on macOS) |
-| `pnpm tauri:build:portable` | Portable zip for the host platform |
-| `pnpm tauri:build:portable:win` | Cross-build the Windows portable zip from Linux (Docker) |
-| `pnpm release` | Windows: prepare once, build installer and portable, verify artifacts |
-| `pnpm release:linux` | Linux: prepare once, build AppImage, verify artifact |
-| `pnpm release:macos` | macOS: prepare once, build app and DMG, verify artifacts |
-| `pnpm check:secrets` | Run the secret guard on demand |
+| `bun run dev` | Tauri dev mode against an external Mixchat dev server |
+| `bun run start` | Run the shell in local mode against the prepared bundle |
+| `bun run server:build` | Build the Mixchat bundle and prepare it (path patching) |
+| `bun run tauri:prepare` | Full prep: server bundle, resources, jsdom, Bun sidecar |
+| `bun run tauri:build` | Installer for the host platform (NSIS on Windows, AppImage on Linux, DMG on macOS) |
+| `bun run tauri:build:portable` | Portable zip for the host platform |
+| `bun run tauri:build:portable:win` | Cross-build the Windows portable zip from Linux (Docker) |
+| `bun run release` | Windows: prepare once, build installer and portable, verify artifacts |
+| `bun run release:linux` | Linux: prepare once, build AppImage, verify artifact |
+| `bun run release:macos` | macOS: prepare once, build app and DMG, verify artifacts |
+| `bun run check:secrets` | Run the secret guard on demand |
 | `cargo check` / `cargo test` | Verify and test the Rust shell (inside `src-tauri/`) |
 
 ## Project structure
-- `scripts/` - build pipeline (Mixchat bundle, path patching, resources, Node sidecar fetch, secret guard, updater manifest, portable packaging, release orchestration)
+- `scripts/` - build pipeline (Mixchat bundle, path patching, resources, Bun sidecar fetch, secret guard, updater manifest, portable packaging, release orchestration)
 - `src-tauri/src/lib.rs` - app setup, custom tab-strip protocol, Twitch/about child windows, navigation policy for external URLs
 - `src-tauri/src/tabs.rs` - workspace windows, tab strip, one content webview per tab, native mute, tab/window commands and shortcuts
 - `src-tauri/src/server.rs` - sidecar spawn, health check, restart loop, shutdown

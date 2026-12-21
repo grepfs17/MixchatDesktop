@@ -1,10 +1,10 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Mixchat",
-  "version": "0.6.10",
+  "version": "0.7.0",
   "identifier": "xyz.grepfs.mixchat",
   "build": {
-    "beforeBuildCommand": "pnpm tauri:prepare",
+    "beforeBuildCommand": "bun run tauri:prepare",
     "frontendDist": "http://localhost:3000",
     "devUrl": "http://localhost:3000"
   },
@@ -42,7 +42,7 @@
     "shortDescription": "Local Mixchat desktop shell",
     "publisher": "Mixchat",
     "homepage": "https://mixchat.grepfs.xyz/",
-    "externalBin": ["binaries/mixchat-node"],
+    "externalBin": ["binaries/mixchat-bun"],
     "resources": {
       "resources/mixchat/dist": "mixchat/dist",
       "resources/mixchat/node_modules": "mixchat/node_modules"

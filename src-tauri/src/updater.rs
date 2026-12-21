@@ -113,7 +113,7 @@ async fn check<R: Runtime>(app: &AppHandle<R>, interactive: bool) -> Result<(), 
     } else {
         // The Windows updater replaces the app via `std::process::exit`, which
         // skips our RunEvent::Exit shutdown. Kill the sidecar there or it keeps
-        // mixchat-node.exe locked and the installer cannot overwrite it.
+        // mixchat-bun.exe locked and the installer cannot overwrite it.
         let shutdown_state = app
             .try_state::<Arc<ServerState>>()
             .map(|state| state.inner().clone());
@@ -465,7 +465,7 @@ async fn install_portable<R: Runtime>(app: &AppHandle<R>, update: &Update) -> Re
             format!("portable update {} staged for install", update.version),
         );
         // Stop the sidecar now instead of relying on the RunEvent::Exit handler.
-        // The helper waits for this process, then replaces mixchat-node.exe, so
+        // The helper waits for this process, then replaces mixchat-bun.exe, so
         // the sidecar must already be gone.
         if let Some(state) = app.try_state::<Arc<ServerState>>() {
             state.shutdown();

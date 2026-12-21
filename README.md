@@ -1,7 +1,7 @@
 # MixchatDesktop
 
-Tauri 2 desktop shell for Mixchat. It runs the Mixchat Astro Node server as a
-bundled sidecar and opens the UI in the system webview: WebView2 on Windows,
+Tauri 2 desktop shell for Mixchat. It runs the Mixchat Astro server on a bundled
+Bun sidecar and opens the UI in the system webview: WebView2 on Windows,
 WebKitGTK on Linux, WKWebView on macOS.
 
 The [Mixchat](https://github.com/grepfs17/Mixchat) source comes from the sibling
@@ -100,7 +100,7 @@ Privacy & Security.
 ### Requirements
 
 - Windows 10 or 11, macOS 13.5 or newer, or a recent Linux desktop with WebKitGTK
-- Node.js LTS and pnpm
+- Bun 1.5
 - Rust 1.90 or newer (`rustup`, `cargo`)
 - The [Mixchat](https://github.com/grepfs17/Mixchat) checkout at `../Mixchat`
 - A `.env.desktop` profile with OAuth client IDs
@@ -112,14 +112,14 @@ Clone Mixchat next to this repo and install its dependencies once:
 ```bash
 git clone https://github.com/grepfs17/Mixchat.git ../Mixchat
 # inside ../Mixchat
-pnpm install
+bun install
 ```
 
 Then prepare this shell:
 
 ```bash
 # inside this repo
-pnpm install
+bun install
 cp .env.desktop.example .env.desktop
 ```
 
@@ -140,10 +140,10 @@ Redirect URIs must stay on `http://localhost:3000/auth/...` unless you rebuild
 Mixchat with matching values. If you use a **Web application** client instead
 of Desktop app, register the exact redirect URI in Google Cloud.
 
-Build the local server bundle and fetch the Node sidecar:
+Build the local server bundle and fetch the Bun sidecar:
 
 ```bash
-pnpm tauri:prepare
+bun run tauri:prepare
 ```
 
 ### Run
@@ -152,44 +152,44 @@ Run Mixchat's dev server in one terminal with the desktop-only routes enabled:
 
 ```bash
 # inside ../Mixchat
-MIXCHAT_DESKTOP_DEV=1 pnpm dev
+MIXCHAT_DESKTOP_DEV=1 bun run dev
 ```
 
 The flag keeps `/api/desktop/open` and the Google handoff routes available for
 the shell. Without it they return 404, so a normal web dev session does not
 expose them. On PowerShell, set it first with
-`$env:MIXCHAT_DESKTOP_DEV="1"` and run `pnpm dev`. This flag belongs to the
+`$env:MIXCHAT_DESKTOP_DEV="1"` and run `bun run dev`. This flag belongs to the
 Mixchat dev server. `.env.desktop` in this repo only configures
-`pnpm server:build`, so adding the flag there does not affect `pnpm dev`.
+`bun run server:build`, so adding the flag there does not affect `bun run dev`.
 
 Start the shell against it in another terminal:
 
 ```bash
 # inside this repo
-pnpm dev
+bun run dev
 ```
 
-`pnpm dev` waits for the external server at `http://localhost:3000`. To run
-against the locally prepared bundle instead, use `pnpm start`. That spawns the
+`bun run dev` waits for the external server at `http://localhost:3000`. To run
+against the locally prepared bundle instead, use `bun run start`. That spawns the
 bundled sidecar.
 
 ### Build
 
-Run `pnpm tauri:prepare` once before packaging. Then `pnpm tauri:build` builds
+Run `bun run tauri:prepare` once before packaging. Then `bun run tauri:build` builds
 the installer for the host platform. Set `TAURI_SIGNING_PRIVATE_KEY` first if
 the build must sign updater artifacts (see [Updates](#updates)).
 
 `tauri:prepare` builds Mixchat with `PUBLIC_APP_PLATFORM=desktop`, patches and
 copies the server bundle to `src-tauri/resources/mixchat`, installs `jsdom`
-beside it, and downloads the Node sidecar for the target triple. The secret
+beside it, and downloads the Bun sidecar for the target triple. The secret
 guard runs before packaging and fails if confidential hosted-site values appear.
 See [SECURITY.md](./SECURITY.md).
 
 #### Windows installer
 
 ```bash
-pnpm tauri:prepare
-pnpm tauri:build
+bun run tauri:prepare
+bun run tauri:build
 ```
 
 Output: `src-tauri/target/release/bundle/nsis/`.
@@ -197,18 +197,18 @@ Output: `src-tauri/target/release/bundle/nsis/`.
 #### Portable Windows
 
 ```bash
-pnpm tauri:build:portable
+bun run tauri:build:portable
 ```
 
 This applies `src-tauri/tauri.portable.conf.json` and writes
 `src-tauri/target/portable/Mixchat-<version>-win-x64-portable.zip`. When
 `TAURI_SIGNING_PRIVATE_KEY` is set, the zip is signed for portable updates.
-`pnpm tauri:portable` rebuilds the zip from an existing release build.
+`bun run tauri:portable` rebuilds the zip from an existing release build.
 
 To cross-build the same zip from Linux, with Docker and network access:
 
 ```bash
-pnpm tauri:build:portable:win
+bun run tauri:build:portable:win
 ```
 
 The Windows SDK, Rust toolchain, and cargo registry are cached in
@@ -225,19 +225,19 @@ sudo apt-get install -y build-essential curl wget file librsvg2-dev libssl-dev \
   libgtk-3-dev libayatana-appindicator3-dev libxdo-dev pkg-config \
   libwebkit2gtk-4.1-dev
 
-pnpm release:linux
+bun run release:linux
 ```
 
 Output: `src-tauri/target/release/bundle/appimage/Mixchat-<version>_amd64.AppImage`.
-`release:linux` runs `pnpm tauri:prepare` once and fails if the artifact or its
-updater signature is missing. `pnpm tauri:build` also produces the AppImage on
-Linux. The artifact is large because it embeds the Node sidecar and server
+`release:linux` runs `bun run tauri:prepare` once and fails if the artifact or its
+updater signature is missing. `bun run tauri:build` also produces the AppImage on
+Linux. The artifact is large because it embeds the Bun sidecar and server
 bundle. There is no `.deb` or `.rpm` package yet.
 
 #### macOS
 
 ```bash
-pnpm release:macos
+bun run release:macos
 ```
 
 Output:
@@ -245,11 +245,11 @@ Output:
 - `src-tauri/target/release/bundle/dmg/Mixchat-<version>_aarch64.dmg`
 - `src-tauri/target/release/bundle/macos/Mixchat.app.tar.gz` and `.sig`
 
-`release:macos` runs `pnpm tauri:prepare` once and fails if the DMG, updater
+`release:macos` runs `bun run tauri:prepare` once and fails if the DMG, updater
 signature, or app bundle signature is missing. Builds use Apple Silicon because
-the bundled Node sidecar requires macOS 13.5 or newer. There is no Developer ID
+the bundled Bun sidecar requires macOS 13.5 or newer. There is no Developer ID
 signing or notarization. The bundle is ad-hoc signed (`signingIdentity: "-"`)
-without the hardened runtime so the Node sidecar can keep using JIT, which
+without the hardened runtime so the Bun sidecar can keep using JIT, which
 avoids Gatekeeper's "app is damaged" error for downloaded builds.
 
 ### Updates
@@ -257,7 +257,7 @@ avoids Gatekeeper's "app is damaged" error for downloaded builds.
 Installed Windows NSIS builds, Linux AppImages, macOS builds, and the portable
 Windows zip check for updates on launch and from the right-click menu. The
 updater runs in Rust, so the webview keeps no Tauri IPC permissions. NSIS
-installs stop the `mixchat-node.exe` sidecar first, and
+installs stop the `mixchat-bun.exe` sidecar first, and
 `src-tauri/windows/installer-hooks.nsh` kills leftovers so the executable is not
 locked during install.
 
@@ -285,7 +285,7 @@ must not be a prerelease.
 To generate a replacement keypair:
 
 ```bash
-pnpm tauri signer generate -w ~/.tauri/mixchat-updater.key
+bun run tauri signer generate -w ~/.tauri/mixchat-updater.key
 ```
 
 Put the new public key in `tauri.conf.json`, add the private key to CI, and keep
@@ -294,7 +294,7 @@ signed with the old key migrates them.
 
 ### Architecture
 
-- `src-tauri/src/server.rs` spawns the Node sidecar, waits for
+- `src-tauri/src/server.rs` spawns the Bun sidecar, waits for
   `/api/parent-domain`, logs output, restarts crashes with backoff, and kills the
   process on exit.
 - The shell holds every loopback address the window hostname resolves to that
@@ -333,9 +333,9 @@ signed with the old key migrates them.
 ### Tests
 
 ```bash
-pnpm test          # Rust shell and build-script tests
-pnpm test:rust     # cargo test inside src-tauri/
-pnpm test:scripts  # node --test on scripts/*.test.mjs
+bun run test          # Rust shell and build-script tests
+bun run test:rust     # cargo test inside src-tauri/
+bun run test:scripts  # bun test in scripts/
 ```
 
 The script tests use temporary directories and do not touch the real `../Mixchat`
@@ -369,7 +369,7 @@ known-safe keys are forwarded to the spawned server.
 The hosted website's Twitch and Google web client secrets are never embedded.
 The build guard fails if they appear.
 
-`pnpm dev` runs the external Mixchat web build, so Twitch uses the web OAuth
+`bun run dev` runs the external Mixchat web build, so Twitch uses the web OAuth
 flow. The shell keeps that login inside its webviews for a bounded window (ten
 minutes), and the injected shell scripts only run on the local Mixchat origin.
 Opening it in the system browser loses the `oauth_state` cookie and the

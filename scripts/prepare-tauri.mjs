@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnvFile } from "./env.mjs";
 import { runSecretCheck } from "./check-secrets.mjs";
-import { runPnpm } from "./pnpm.mjs";
+import { runBun } from "./bun.mjs";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -33,7 +33,7 @@ if (!desktopEnv.PUBLIC_YOUTUBE_CLIENT_ID) {
 
 if (!existsSync(path.join(source, "dist", "server", "entry.mjs"))) {
   console.error(
-    `[tauri-prepare] No prepared Mixchat bundle at ${source}. Run "pnpm prepare:server" first.`,
+    `[tauri-prepare] No prepared Mixchat bundle at ${source}. Run "bun run prepare:server" first.`,
   );
   process.exit(1);
 }
@@ -49,7 +49,7 @@ console.log(
 
 await ensureJsdom();
 
-// Local mode (pnpm start) runs the sidecar from build/mixchat/dist, which
+// Local mode (bun start) runs the sidecar from build/mixchat/dist, which
 // cannot walk up to jsdom under src-tauri/resources/mixchat. Link it so the
 // PoToken/YouTube path resolves outside packaged builds too. Created after
 // the dist copy above so the link never ships inside resources.
@@ -76,7 +76,7 @@ if (existsSync(buildServerDir)) {
 /**
  * jsdom is the only runtime package kept external to the server bundle. It
  * reads a stylesheet relative to __dirname, which does not survive ESM
- * bundling. Install it next to the bundle so Node resolves it from
+ * bundling. Install it next to the bundle so Bun resolves it from
  * resources/mixchat/node_modules.
  *
  * The install is pinned by a vendored lockfile (scripts/jsdom-lock) so the
@@ -92,7 +92,7 @@ async function ensureJsdom() {
   );
   if (!existsSync(sourcePackage)) {
     throw new Error(
-      `[tauri-prepare] jsdom is not installed in ${mixchatRoot}. Run "pnpm install" there first.`,
+      `[tauri-prepare] jsdom is not installed in ${mixchatRoot}. Run "bun install" there first.`,
     );
   }
   const version = JSON.parse(await readFile(sourcePackage, "utf8")).version;
@@ -114,11 +114,11 @@ async function ensureJsdom() {
 
   const lockDir = path.join(projectRoot, "scripts", "jsdom-lock");
   const lockPackage = path.join(lockDir, "package.json");
-  const lockFile = path.join(lockDir, "pnpm-lock.yaml");
+  const lockFile = path.join(lockDir, "bun.lock");
   if (!existsSync(lockPackage) || !existsSync(lockFile)) {
     throw new Error(
       `[tauri-prepare] missing vendored jsdom lockfile in ${lockDir}. ` +
-        `Regenerate with: cd scripts/jsdom-lock && pnpm install --prod --node-linker=hoisted --ignore-scripts`,
+        `Regenerate with: cd scripts/jsdom-lock && bun install --ignore-scripts`,
     );
   }
   const lockedVersion = JSON.parse(await readFile(lockPackage, "utf8"))
@@ -128,7 +128,7 @@ async function ensureJsdom() {
       `[tauri-prepare] Mixchat uses jsdom ${version} but scripts/jsdom-lock pins ${lockedVersion}. ` +
         `Update the lockfile: cd scripts/jsdom-lock && ` +
         `printf '{"private":true,"dependencies":{"jsdom":"%s"}}\\n' '${version}' > package.json && ` +
-        `rm -f pnpm-lock.yaml && pnpm install --prod --node-linker=hoisted --ignore-scripts`,
+        `rm -f bun.lock && bun install --ignore-scripts`,
     );
   }
 
@@ -141,14 +141,15 @@ async function ensureJsdom() {
     )}\n`,
     "utf8",
   );
-  await cp(lockFile, path.join(destination, "pnpm-lock.yaml"));
+  await cp(lockFile, path.join(destination, "bun.lock"));
+  await rm(path.join(destination, "pnpm-lock.yaml"), { force: true });
 
-  const result = runPnpm(
+  const result = runBun(
     [
       "install",
-      "--prod",
-      "--node-linker=hoisted",
+      "--production",
       "--ignore-scripts",
+      "--linker=hoisted",
       "--frozen-lockfile",
     ],
     { cwd: destination },

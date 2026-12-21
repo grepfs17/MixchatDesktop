@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runPnpm } from "./pnpm.mjs";
+import { runBun } from "./bun.mjs";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -16,7 +16,7 @@ const tauriCli = path.join(
   "tauri.js",
 );
 
-// `pnpm tauri:prepare` runs once below; the inline config override nulls out
+// `bun run tauri:prepare` runs once below; the inline config override nulls out
 // beforeBuildCommand so `tauri build` does not rebuild the Mixchat bundle again.
 const skipPrepare = JSON.stringify({ build: { beforeBuildCommand: null } });
 
@@ -36,13 +36,13 @@ function run(command, args) {
 
 if (process.platform === "win32") {
   console.error(
-    "[release-linux] This script builds the Linux AppImage. On Windows run: pnpm release",
+    "[release-linux] This script builds the Linux AppImage. On Windows run: bun run release",
   );
   process.exit(1);
 }
 
-console.log("[release-linux] $ pnpm tauri:prepare");
-const prepare = runPnpm(["tauri:prepare"], { cwd: projectRoot });
+console.log("[release-linux] $ bun run tauri:prepare");
+const prepare = runBun(["run", "tauri:prepare"], { cwd: projectRoot });
 if ((prepare.status ?? 1) !== 0) process.exit(prepare.status ?? 1);
 
 run(process.execPath, [

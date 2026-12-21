@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runPnpm } from "./pnpm.mjs";
+import { runBun } from "./bun.mjs";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -16,7 +16,7 @@ const tauriCli = path.join(
   "tauri.js",
 );
 
-// `pnpm tauri:prepare` runs once below; the inline config override nulls out
+// `bun run tauri:prepare` runs once below; the inline config override nulls out
 // beforeBuildCommand so each `tauri build` does not rebuild the Mixchat
 // bundle a second and third time.
 const skipPrepare = JSON.stringify({ build: { beforeBuildCommand: null } });
@@ -33,12 +33,12 @@ function run(command, args) {
   if ((result.status ?? 1) !== 0) process.exit(result.status ?? 1);
 }
 
-console.log("[release] $ pnpm tauri:prepare");
-const prepare = runPnpm(["tauri:prepare"], { cwd: projectRoot });
+console.log("[release] $ bun run tauri:prepare");
+const prepare = runBun(["run", "tauri:prepare"], { cwd: projectRoot });
 if ((prepare.status ?? 1) !== 0) process.exit(prepare.status ?? 1);
 
-// The Tauri CLI is invoked through its JS entry directly: `pnpm exec` would
-// need a shell on Windows, and cmd.exe would mangle the quoted JSON config.
+// The Tauri CLI is invoked through its JS entry directly so no shell is
+// involved and the quoted JSON config stays intact on Windows.
 run(process.execPath, [tauriCli, "build", "--config", skipPrepare]);
 
 run(process.execPath, [
@@ -51,7 +51,7 @@ run(process.execPath, [
   skipPrepare,
 ]);
 
-run("node", ["scripts/make-portable.mjs"]);
+run(process.execPath, ["scripts/make-portable.mjs"]);
 
 // The tauri CLI only bundles `nsis` on a Windows host — on other platforms the
 // target is filtered out silently. Fail loudly on Windows if the installer is

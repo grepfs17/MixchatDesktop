@@ -23,7 +23,7 @@ const outDist = path.join(outRoot, "dist");
 
 if (!existsSync(path.join(srcDist, "server", "entry.mjs"))) {
   console.error(
-    `[prepare] No Mixchat build found at ${srcDist}. Run "pnpm --dir ${mixchatRoot} build" first.`,
+    `[prepare] No Mixchat build found at ${srcDist}. Run "bun --cwd ${mixchatRoot} run build" first.`,
   );
   process.exit(1);
 }

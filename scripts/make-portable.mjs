@@ -57,7 +57,7 @@ const releaseDir = targetTriple
   ? path.join(tauriRoot, "target", targetTriple, "release")
   : path.join(tauriRoot, "target", "release");
 const exeName = isWindows ? "mixchat-desktop.exe" : "mixchat-desktop";
-const sidecarName = isWindows ? "mixchat-node.exe" : "mixchat-node";
+const sidecarName = isWindows ? "mixchat-bun.exe" : "mixchat-bun";
 const appName = isWindows ? "Mixchat.exe" : "Mixchat";
 const platform = platformName(targetTriple);
 const packageJson = JSON.parse(
@@ -70,7 +70,7 @@ for (const required of [exeName, sidecarName, "mixchat"]) {
   if (!existsSync(path.join(releaseDir, required))) {
     console.error(
       `[portable] Missing ${path.join(releaseDir, required)}. ` +
-        `Run "pnpm tauri:build:portable" first.`,
+        `Run "bun run tauri:build:portable" first.`,
     );
     process.exit(1);
   }
