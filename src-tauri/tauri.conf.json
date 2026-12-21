@@ -44,8 +44,7 @@
     "homepage": "https://mixchat.grepfs.xyz/",
     "externalBin": ["binaries/mixchat-bun"],
     "resources": {
-      "resources/mixchat/dist": "mixchat/dist",
-      "resources/mixchat/node_modules": "mixchat/node_modules"
+      "resources/mixchat/dist/client": "mixchat/dist/client"
     },
     "macOS": {
       "minimumSystemVersion": "13.5"

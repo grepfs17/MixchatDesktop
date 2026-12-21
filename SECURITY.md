@@ -8,13 +8,13 @@ section of the [README](./README.md).
 
 The desktop app is a locally run Tauri shell around the Mixchat Astro server.
 The end user owns the machine and can read every file the app ships, including
-the server bundle and the Bun sidecar. Therefore **any value baked into the
-build must be assumed public**. Encryption or obfuscation only delays
-extraction.
+the compiled Bun sidecar that embeds the server bundle. Therefore **any value
+baked into the build must be assumed public**. Encryption or obfuscation only
+delays extraction.
 
-The app also bundles a Bun runtime. Treat it like any other executable in the
-installer, AppImage, or DMG. The server binds to `127.0.0.1` by default and the
-webview loads a loopback origin.
+The app also bundles a Bun runtime inside that executable. Treat it like any
+other executable in the installer, AppImage, or DMG. The server binds to
+`127.0.0.1` by default and the webview loads a loopback origin.
 
 ## What is embedded
 
@@ -159,7 +159,7 @@ web secrets and the guard refuses to proceed.
   URLs, and spawns the system browser. It never navigates the webview.
 - The Bun child runs in its own process group or job object so it is killed with
   the app.
-- Portable builds keep `mixchat-bun`, the server bundle, and all app data next
+- Portable builds keep `mixchat-bun`, the client assets, and all app data next
   to the executable. Extract the zip to a folder the user controls. Do not place
   it in a shared or world-writable location, since anyone who can write there
   could replace the sidecar.

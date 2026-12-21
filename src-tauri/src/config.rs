@@ -44,7 +44,7 @@ pub struct AppConfig {
     /// Complete saved pair loaded at startup. `ServerState` seeds its runtime
     /// environment from this, then the menu commands update that live copy.
     pub youtube_credentials: Option<YoutubeCredentials>,
-    pub server_entry: Option<PathBuf>,
+    pub client_dir: Option<PathBuf>,
     /// Environment values the server must receive. The child inherits the
     /// process environment, so this only contains file values and overrides.
     pub env: HashMap<String, String>,
@@ -129,7 +129,7 @@ impl AppConfig {
             validate_packaged_url(&url, port)?;
         }
 
-        let server_entry = match mode {
+        let client_dir = match mode {
             Mode::Dev => None,
             Mode::Local => {
                 // Local mode only runs from a source checkout (bun start /
@@ -147,8 +147,7 @@ impl AppConfig {
                         .join("build")
                         .join("mixchat")
                         .join("dist")
-                        .join("server")
-                        .join("entry.mjs"),
+                        .join("client"),
                 )
             }
             Mode::Packaged => {
@@ -161,10 +160,9 @@ impl AppConfig {
                     .map(|dir| {
                         dir.join("mixchat")
                             .join("dist")
-                            .join("server")
-                            .join("entry.mjs")
+                            .join("client")
                     })
-                    .filter(|path| path.is_file());
+                    .filter(|path| path.is_dir());
 
                 Some(match adjacent {
                     Some(path) => path,
@@ -173,8 +171,7 @@ impl AppConfig {
                         .resource_dir()?
                         .join("mixchat")
                         .join("dist")
-                        .join("server")
-                        .join("entry.mjs"),
+                        .join("client"),
                 })
             }
         };
@@ -233,7 +230,7 @@ impl AppConfig {
             log_dir,
             youtube_credentials_path,
             youtube_credentials,
-            server_entry,
+            client_dir,
             env,
         })
     }
@@ -392,6 +389,7 @@ mod tests {
         assert!(!is_sidecar_env_key("NODE_REPL_EXTERNAL_MODULE"));
         assert!(!is_sidecar_env_key("BUN_OPTIONS"));
         assert!(!is_sidecar_env_key("BUN_INSTALL_CACHE_DIR"));
+        assert!(!is_sidecar_env_key("MIXCHAT_CLIENT_DIR"));
         assert!(!is_sidecar_env_key("LD_PRELOAD"));
         assert!(!is_sidecar_env_key("LD_LIBRARY_PATH"));
         assert!(!is_sidecar_env_key("DYLD_INSERT_LIBRARIES"));

@@ -2,7 +2,7 @@
 
 ## Overview
 
-**MixchatDesktop** is a Tauri 2 desktop shell for Mixchat. A Rust shell (`src-tauri/`) spawns the Mixchat Astro server on a bundled Bun sidecar (`mixchat-bun`), waits for it to answer on `http://localhost:3000`, and opens the UI in system webviews (WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS). Each native window hosts a tab strip and one webview per stream tab. The Mixchat source is consumed from the sibling checkout `../Mixchat` (https://github.com/grepfs17/Mixchat) and is not forked here. Distribution: Windows NSIS installer and portable zip, Linux AppImage, macOS arm64 DMG.
+**MixchatDesktop** is a Tauri 2 desktop shell for Mixchat. A Rust shell (`src-tauri/`) spawns the Mixchat Astro server on a bundled compiled Bun sidecar (`mixchat-bun`), waits for it to answer on `http://localhost:3000`, and opens the UI in system webviews (WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS). Each native window hosts a tab strip and one webview per stream tab. The Mixchat source is consumed from the sibling checkout `../Mixchat` (https://github.com/grepfs17/Mixchat) and is not forked here. Distribution: Windows NSIS installer and portable zip, Linux AppImage, macOS arm64 DMG.
 - Build, run, and configuration details in README.md
 - Threat model and what ships inside binaries in SECURITY.md
 
@@ -60,7 +60,7 @@ sidecar, which prefers `process.env` over the baked values.
 | `bun run dev` | Tauri dev mode against an external Mixchat dev server |
 | `bun run start` | Run the shell in local mode against the prepared bundle |
 | `bun run server:build` | Build the Mixchat bundle and prepare it (path patching) |
-| `bun run tauri:prepare` | Full prep: server bundle, resources, jsdom, Bun sidecar |
+| `bun run tauri:prepare` | Full prep: server build, client assets, jsdom, compiled Bun sidecar |
 | `bun run tauri:build` | Installer for the host platform (NSIS on Windows, AppImage on Linux, DMG on macOS) |
 | `bun run tauri:build:portable` | Portable zip for the host platform |
 | `bun run tauri:build:portable:win` | Cross-build the Windows portable zip from Linux (Docker) |
@@ -71,7 +71,7 @@ sidecar, which prefers `process.env` over the baked values.
 | `cargo check` / `cargo test` | Verify and test the Rust shell (inside `src-tauri/`) |
 
 ## Project structure
-- `scripts/` - build pipeline (Mixchat bundle, path patching, resources, Bun sidecar fetch, secret guard, updater manifest, portable packaging, release orchestration)
+- `scripts/` - build pipeline (Mixchat bundle, path patching, client resources, Bun runtime fetch and compiled sidecar, secret guard, updater manifest, portable packaging, release orchestration)
 - `src-tauri/src/lib.rs` - app setup, custom tab-strip protocol, Twitch/about child windows, navigation policy for external URLs
 - `src-tauri/src/tabs.rs` - workspace windows, tab strip, one content webview per tab, native mute, tab/window commands and shortcuts
 - `src-tauri/src/server.rs` - sidecar spawn, health check, restart loop, shutdown

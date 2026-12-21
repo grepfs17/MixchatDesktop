@@ -14,8 +14,14 @@ const tauriCli = path.join(
   "tauri.js",
 );
 const mode = process.argv[2] || "local";
+const args = ["dev"];
+if (mode === "local") {
+  // Local mode starts its own server on the dev URL, so waiting for an
+  // external frontend dev server would deadlock before the app can launch.
+  args.push("--no-dev-server-wait");
+}
 
-const child = spawn(process.execPath, [tauriCli, "dev"], {
+const child = spawn(process.execPath, [tauriCli, ...args], {
   cwd: projectRoot,
   stdio: "inherit",
   env: { ...process.env, MIXCHAT_MODE: mode },

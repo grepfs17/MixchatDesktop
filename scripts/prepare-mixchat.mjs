@@ -61,10 +61,31 @@ if (entry.includes(sessionBase)) {
   entry = entry.split(sessionBase).join(PORTABLE_SESSION_BASE);
 }
 
+// A compiled Bun executable runs from its virtual filesystem, so Astro's
+// walk up from import.meta.url cannot find the on-disk client directory. Let
+// the shell pass that directory explicitly through the environment.
+const clientDirPattern =
+  /function resolveClientDir\(options\) \{\r?\n(\s*)const rel = options\.client;/;
+let clientDirReplacements = 0;
+entry = entry.replace(clientDirPattern, (_match, indent) => {
+  clientDirReplacements += 1;
+  return (
+    `function resolveClientDir(options) {\n` +
+    `${indent}if (process.env.MIXCHAT_CLIENT_DIR) return process.env.MIXCHAT_CLIENT_DIR;\n` +
+    `${indent}const rel = options.client;`
+  );
+});
+if (clientDirReplacements === 0) {
+  throw new Error(
+    "[prepare] Could not patch Astro client directory resolution. The compiled sidecar requires the MIXCHAT_CLIENT_DIR hook.",
+  );
+}
+
 await writeFile(entryPath, entry);
 
 console.log(
-  `[prepare] patched ${urlReplacements} build-root URL(s), ${sessionReplacements} session path(s).`,
+  `[prepare] patched ${urlReplacements} build-root URL(s), ${sessionReplacements} session path(s), ` +
+    `${clientDirReplacements} client directory guard(s).`,
 );
 if (urlReplacements === 0 && sessionReplacements === 0) {
   console.warn(

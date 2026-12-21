@@ -179,11 +179,12 @@ Run `bun run tauri:prepare` once before packaging. Then `bun run tauri:build` bu
 the installer for the host platform. Set `TAURI_SIGNING_PRIVATE_KEY` first if
 the build must sign updater artifacts (see [Updates](#updates)).
 
-`tauri:prepare` builds Mixchat with `PUBLIC_APP_PLATFORM=desktop`, patches and
-copies the server bundle to `src-tauri/resources/mixchat`, installs `jsdom`
-beside it, and downloads the Bun sidecar for the target triple. The secret
-guard runs before packaging and fails if confidential hosted-site values appear.
-See [SECURITY.md](./SECURITY.md).
+`tauri:prepare` builds Mixchat with `PUBLIC_APP_PLATFORM=desktop`, patches the
+server bundle, compiles it with `bun build --compile --trim` into the Bun
+sidecar (with `jsdom` bundled into the executable), and copies only the static
+client assets to `src-tauri/resources/mixchat/dist/client`. The secret guard
+runs before packaging and fails if confidential hosted-site values appear. See
+[SECURITY.md](./SECURITY.md).
 
 #### Windows installer
 
@@ -231,8 +232,8 @@ bun run release:linux
 Output: `src-tauri/target/release/bundle/appimage/Mixchat-<version>_amd64.AppImage`.
 `release:linux` runs `bun run tauri:prepare` once and fails if the artifact or its
 updater signature is missing. `bun run tauri:build` also produces the AppImage on
-Linux. The artifact is large because it embeds the Bun sidecar and server
-bundle. There is no `.deb` or `.rpm` package yet.
+Linux. The artifact is large because it embeds the compiled Bun sidecar and
+client assets. There is no `.deb` or `.rpm` package yet.
 
 #### macOS
 
@@ -294,9 +295,10 @@ signed with the old key migrates them.
 
 ### Architecture
 
-- `src-tauri/src/server.rs` spawns the Bun sidecar, waits for
-  `/api/parent-domain`, logs output, restarts crashes with backoff, and kills the
-  process on exit.
+- `src-tauri/src/server.rs` spawns the compiled Bun sidecar with
+  `MIXCHAT_CLIENT_DIR` pointing at the on-disk client assets, waits for
+  `/api/parent-domain`, logs output, restarts crashes with backoff, and kills
+  the process on exit.
 - The shell holds every loopback address the window hostname resolves to that
   the sidecar did not bind, and forwards those connections to the sidecar. This
   stops another local user from answering the window origin through the other

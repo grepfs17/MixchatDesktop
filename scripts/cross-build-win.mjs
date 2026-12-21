@@ -51,7 +51,7 @@ function run(command, args, env = {}) {
 run(process.execPath, ["scripts/build-mixchat.mjs"]);
 run(process.execPath, ["scripts/prepare-mixchat.mjs"]);
 run(process.execPath, ["scripts/prepare-tauri.mjs"]);
-run(process.execPath, ["scripts/fetch-bun.mjs"], {
+run(process.execPath, ["scripts/build-sidecar.mjs"], {
   TAURI_ENV_TARGET_TRIPLE: target,
 });
 

@@ -1,20 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { chmod, copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const projectRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-const binariesDir = path.join(projectRoot, "src-tauri", "binaries");
 const cacheDir = path.join(projectRoot, "src-tauri", ".cache", "bun");
-const bunVersion = (process.env.BUN_VERSION || "1.5.0").replace(/^v/, "");
-const force = process.argv.includes("--force") || process.env.MIXCHAT_FORCE_BUN === "1";
+export const bunVersion = (process.env.BUN_VERSION || "1.5.0").replace(/^v/, "");
 
-function hostTriple() {
+export function hostTriple() {
   if (process.env.TAURI_ENV_TARGET_TRIPLE) return process.env.TAURI_ENV_TARGET_TRIPLE;
   if (process.env.TARGET) return process.env.TARGET;
   try {
@@ -29,7 +27,7 @@ function hostTriple() {
   }
 }
 
-function bunPlatform(triple) {
+export function bunPlatform(triple) {
   if (triple.startsWith("x86_64-pc-windows")) return "windows-x64";
   if (triple.startsWith("aarch64-pc-windows")) return "windows-aarch64";
   if (triple.startsWith("x86_64-unknown-linux")) return "linux-x64";
@@ -87,33 +85,27 @@ async function findBun(root, extension) {
   return null;
 }
 
-async function main() {
-  const triple = hostTriple();
+/**
+ * Download and extract the pinned Bun runtime for a target triple, returning
+ * the path to the vanilla runtime executable inside the cache. The runtime is
+ * used as the base image for `bun build --compile --trim`.
+ */
+export async function ensureBunRuntime(triple, { force = false } = {}) {
   const platform = bunPlatform(triple);
   const extension = platform.startsWith("windows") ? ".exe" : "";
-  const destination = path.join(binariesDir, `mixchat-bun-${triple}${extension}`);
-  const versionFile = path.join(binariesDir, `mixchat-bun${extension}.version`);
-
-  if (!force && existsSync(destination)) {
-    let installedVersion = null;
-    try {
-      installedVersion = (await readFile(versionFile, "utf8")).trim();
-    } catch {
-      installedVersion = null;
-    }
-    if (installedVersion === bunVersion) {
-      console.log(`[fetch-bun] ${destination} already exists, skipping`);
-      return;
-    }
-  }
-
-  await mkdir(binariesDir, { recursive: true });
-  await mkdir(cacheDir, { recursive: true });
-
   const archiveName = `bun-${platform}.zip`;
   const archive = path.join(cacheDir, `bun-${bunVersion}-${platform}.zip`);
   const shasumsFile = path.join(cacheDir, `SHASUMS256-${bunVersion}.txt`);
+  const extracted = path.join(cacheDir, `bun-${bunVersion}-${platform}`);
   const base = `https://github.com/oven-sh/bun/releases/download/bun-v${bunVersion}`;
+
+  if (force) {
+    await rm(archive, { force: true });
+    await rm(shasumsFile, { force: true });
+    await rm(extracted, { recursive: true, force: true });
+  }
+
+  await mkdir(cacheDir, { recursive: true });
 
   if (!existsSync(archive)) {
     console.log(`[fetch-bun] downloading ${base}/${archiveName}`);
@@ -136,7 +128,6 @@ async function main() {
     throw new Error(`Checksum mismatch for ${archiveName}: ${actual} != ${expected}`);
   }
 
-  const extracted = path.join(cacheDir, `bun-${bunVersion}-${platform}`);
   let source = existsSync(extracted) ? await findBun(extracted, extension) : null;
   if (!source) {
     console.log(`[fetch-bun] extracting ${archiveName}`);
@@ -146,13 +137,22 @@ async function main() {
   if (!source) {
     throw new Error(`Bun binary not found in ${extracted}`);
   }
-
-  await copyFile(source, destination);
   if (!platform.startsWith("windows")) {
-    await chmod(destination, 0o755);
+    await chmod(source, 0o755);
   }
-  await writeFile(versionFile, `${bunVersion}\n`, "utf8");
-  console.log(`[fetch-bun] ${destination} (${bunVersion})`);
+  return source;
 }
 
-await main();
+async function main() {
+  const force = process.argv.includes("--force") || process.env.MIXCHAT_FORCE_BUN === "1";
+  const triple = hostTriple();
+  const source = await ensureBunRuntime(triple, { force });
+  console.log(`[fetch-bun] runtime for ${triple}: ${source} (${bunVersion})`);
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  await main();
+}

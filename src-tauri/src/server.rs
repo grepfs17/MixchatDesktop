@@ -211,23 +211,22 @@ impl ServerState {
             ));
         }
 
-        let entry = self
+        let client_dir = self
             .config
-            .server_entry
+            .client_dir
             .as_ref()
-            .ok_or_else(|| "server entry is not configured".to_string())?;
+            .ok_or_else(|| "server client directory is not configured".to_string())?;
 
-        if !entry.is_file() {
+        if !client_dir.is_dir() {
             return Err(format!(
-                "server build not found at {}. Run bun run tauri:prepare first.",
-                entry.display()
+                "server client assets not found at {}. Run bun run tauri:prepare first.",
+                client_dir.display()
             ));
         }
 
         let binary = sidecar_path()?;
         let mut command = Command::new(&binary);
         command
-            .arg(entry)
             .current_dir(&self.config.data_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -240,6 +239,7 @@ impl ServerState {
         for (key, value) in &runtime_env {
             command.env(key, value);
         }
+        command.env("MIXCHAT_CLIENT_DIR", client_dir);
         // Readiness detection depends on the sidecar's "Server listening"
         // line; never let env (file or inherited) silence it.
         let astro_logging = std::env::var("ASTRO_NODE_LOGGING")
@@ -283,8 +283,8 @@ impl ServerState {
         ));
 
         self.logger.info(format!(
-            "server started pid={pid} entry={}",
-            entry.display()
+            "server started pid={pid} client={}",
+            client_dir.display()
         ));
 
         let mut readers = Vec::new();
