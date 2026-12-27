@@ -20,6 +20,10 @@ const tauriCli = path.join(
 // beforeBuildCommand so `tauri build` does not rebuild the Mixchat bundle again.
 const skipPrepare = JSON.stringify({ build: { beforeBuildCommand: null } });
 
+// linuxdeploy's bundled strip cannot read .relr.dyn ELF sections emitted by
+// modern toolchains, so AppImage bundling fails unless stripping is skipped.
+process.env.NO_STRIP ??= "true";
+
 function run(command, args) {
   console.log(`[release-linux] $ ${path.basename(command)} ${args.join(" ")}`);
   const result = spawnSync(command, args, {
