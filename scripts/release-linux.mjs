@@ -24,6 +24,14 @@ const skipPrepare = JSON.stringify({ build: { beforeBuildCommand: null } });
 // modern toolchains, so AppImage bundling fails unless stripping is skipped.
 process.env.NO_STRIP ??= "true";
 
+// linuxdeploy's patchelf corrupts the Bun-compiled sidecar when it rewrites
+// RPATHs, so route its calls through a wrapper that leaves the sidecar alone.
+process.env.PATCHELF ??= path.join(
+  projectRoot,
+  "scripts",
+  "linuxdeploy-patchelf.sh",
+);
+
 function run(command, args) {
   console.log(`[release-linux] $ ${path.basename(command)} ${args.join(" ")}`);
   const result = spawnSync(command, args, {
