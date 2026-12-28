@@ -9,7 +9,7 @@ checkout `../Mixchat` and is not forked here.
 
 ## Screenshots
 
-![Mixchat desktop with Twitch player, channel list, and chat](./docs/screenshots/app.jpg)
+![Mixchat desktop running a Twitch stream with the channel list, player, and live chat visible](./docs/screenshots/app.webp)
 
 ![Mixchat first-run setup dialog](./docs/screenshots/app2.jpg)
 
