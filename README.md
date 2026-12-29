@@ -54,7 +54,8 @@ Privacy & Security.
   YouTube sign-in so site-only moderation actions work. The panel toolbar also
   has **Open in browser**. On Linux, exact placement needs an X11 session
   because Wayland compositors do not let apps position windows.
-- **YouTube OAuth credentials** in the menu lets you use your own Google OAuth
+- **Use my own credentials** in the menu groups the YouTube and TikTok
+  credential options. **YouTube OAuth credentials** lets you use your own Google OAuth
   client instead of the one bundled with the app. Create an OAuth client of
   type **Desktop app**, then paste its client ID and secret. Desktop-app
   clients accept loopback redirects without a redirect URI field, so there is
@@ -64,6 +65,13 @@ Privacy & Security.
   builds that set `PUBLIC_TWITCH_ONLY=true`. **YouTube credentials help** in
   the same menu, or the link in the dialog, opens a step-by-step guide. The
   guide links back to the credentials dialog.
+- **TikTok credentials** in the same submenu lets you add an Euler Stream API key,
+  TikTok `sessionid` cookie, target IDC, and owner Twitch login so you can send
+  messages from your TikTok account. Reading TikTok chat works without these
+  credentials. They are stored in `tiktok-credentials.json` in the app data
+  folder and passed to the local server through its environment. Saving
+  restarts the local server. **TikTok credentials help** opens a setup guide.
+  Both items are hidden in builds that set `PUBLIC_TWITCH_ONLY=true`.
 - The right-click menu can restart the server, open the current log file, and
   open the Twitch login help.
 

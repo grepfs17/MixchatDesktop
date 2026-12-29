@@ -67,6 +67,24 @@
   color: var(--color-text-secondary, #94a3b8);
   font-size: 12px;
 }
+.mxc-menu-chevron {
+  flex: 0 0 auto;
+  color: var(--color-text-secondary, #94a3b8);
+  font-size: 14px;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+.mxc-menu-submenu-trigger[aria-expanded="true"] .mxc-menu-chevron {
+  transform: rotate(90deg);
+}
+.mxc-menu-submenu-items {
+  margin: 2px 0 4px 12px;
+  padding-left: 6px;
+  border-left: 1px solid var(--color-border-medium, #2a2a32);
+}
+.mxc-menu-submenu-items[hidden] {
+  display: none;
+}
 .mxc-menu-sep {
   height: 1px;
   margin: 5px 0;
@@ -78,6 +96,7 @@
   let menu = null;
   // Focused element before the menu took focus, put back on dismissal.
   let previousFocus = null;
+  let submenuSequence = 0;
 
   function invoke(command, args) {
     const internals = window.__TAURI_INTERNALS__;
@@ -153,14 +172,67 @@
     invoke("menu_action", { id });
   }
 
-  function build(items) {
-    menu.textContent = "";
+  function toggleSubmenu(wrapper, open, focusInside) {
+    const trigger = wrapper.firstElementChild;
+    const submenu = wrapper.lastElementChild;
+    if (!trigger || !submenu || trigger === submenu) return;
+    const next = typeof open === "boolean" ? open : submenu.hidden;
+    trigger.setAttribute("aria-expanded", next ? "true" : "false");
+    submenu.hidden = !next;
+    if (next && focusInside) {
+      const first = Array.from(submenu.querySelectorAll(".mxc-menu-item")).find(
+        (item) => !item.closest("[hidden]"),
+      );
+      if (first) first.focus();
+    }
+  }
+
+  function build(items, container = menu) {
+    container.textContent = "";
     for (const item of items) {
       if (item.type === "separator") {
         const sep = document.createElement("div");
         sep.className = "mxc-menu-sep";
         sep.setAttribute("role", "separator");
-        menu.appendChild(sep);
+        container.appendChild(sep);
+        continue;
+      }
+
+      if (item.type === "submenu") {
+        const submenuId = `mxc-submenu-${++submenuSequence}`;
+        const wrapper = document.createElement("div");
+        wrapper.className = "mxc-menu-submenu";
+
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "mxc-menu-item mxc-menu-submenu-trigger";
+        button.setAttribute("role", "menuitem");
+        button.setAttribute("aria-expanded", "false");
+        button.setAttribute("aria-controls", submenuId);
+
+        const label = document.createElement("span");
+        label.className = "mxc-menu-label";
+        label.textContent = item.label;
+        button.appendChild(label);
+
+        const chevron = document.createElement("span");
+        chevron.className = "mxc-menu-chevron";
+        chevron.setAttribute("aria-hidden", "true");
+        chevron.textContent = "›";
+        button.appendChild(chevron);
+
+        const submenu = document.createElement("div");
+        submenu.id = submenuId;
+        submenu.className = "mxc-menu-submenu-items";
+        submenu.setAttribute("role", "group");
+        submenu.setAttribute("aria-label", item.label);
+        submenu.hidden = true;
+        build(item.items || [], submenu);
+
+        button.addEventListener("click", () => toggleSubmenu(wrapper));
+        wrapper.appendChild(button);
+        wrapper.appendChild(submenu);
+        container.appendChild(wrapper);
         continue;
       }
 
@@ -183,7 +255,7 @@
       }
 
       button.addEventListener("click", () => activate(item.id));
-      menu.appendChild(button);
+      container.appendChild(button);
     }
   }
 
@@ -199,7 +271,9 @@
   }
 
   function menuItems() {
-    return Array.from(menu.querySelectorAll(".mxc-menu-item"));
+    return Array.from(menu.querySelectorAll(".mxc-menu-item")).filter(
+      (item) => !item.closest("[hidden]"),
+    );
   }
 
   function focusRelative(step) {
@@ -257,8 +331,52 @@
 
     if (event.key === "Escape") {
       event.preventDefault();
+      const active = document.activeElement;
+      const panel = active && active.closest(".mxc-menu-submenu-items");
+      if (panel) {
+        const wrapper = panel.closest(".mxc-menu-submenu");
+        if (wrapper) {
+          toggleSubmenu(wrapper, false, false);
+          const trigger = wrapper.firstElementChild;
+          if (trigger) trigger.focus();
+          return;
+        }
+      }
+      if (
+        active &&
+        active.classList.contains("mxc-menu-submenu-trigger") &&
+        active.getAttribute("aria-expanded") === "true"
+      ) {
+        const wrapper = active.closest(".mxc-menu-submenu");
+        if (wrapper) {
+          toggleSubmenu(wrapper, false, false);
+          return;
+        }
+      }
       close(true);
       return;
+    }
+    if (event.key === "ArrowRight") {
+      const wrapper =
+        document.activeElement && document.activeElement.closest(".mxc-menu-submenu");
+      if (wrapper && document.activeElement.classList.contains("mxc-menu-submenu-trigger")) {
+        event.preventDefault();
+        toggleSubmenu(wrapper, true, true);
+        return;
+      }
+    }
+    if (event.key === "ArrowLeft") {
+      const panel = document.activeElement && document.activeElement.closest(".mxc-menu-submenu-items");
+      if (panel) {
+        const wrapper = panel.closest(".mxc-menu-submenu");
+        if (wrapper) {
+          event.preventDefault();
+          toggleSubmenu(wrapper, false, false);
+          const trigger = wrapper.firstElementChild;
+          if (trigger) trigger.focus();
+          return;
+        }
+      }
     }
     if (event.key === "ArrowDown" || (event.key === "Tab" && !event.shiftKey)) {
       event.preventDefault();

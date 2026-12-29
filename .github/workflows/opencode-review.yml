@@ -1,0 +1,112 @@
+name: opencode-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "**/*.md"
+      - "bun.lock"
+      - "**/bun.lock"
+      - "Cargo.lock"
+      - "**/Cargo.lock"
+      - "package-lock.json"
+      - "pnpm-lock.yaml"
+      - "yarn.lock"
+
+concurrency:
+  group: opencode-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: |
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install OpenCode
+        env:
+          OPENCODE_CLI_DIR: ${{ runner.temp }}/opencode-cli
+        run: |
+          mkdir -p "$OPENCODE_CLI_DIR"
+          cd "$OPENCODE_CLI_DIR"
+          bun add --trust @opencode/cli@2.6.7
+          echo "$OPENCODE_CLI_DIR/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Review pull request
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git diff "${BASE_SHA}...HEAD" -- . \
+            ':(exclude)bun.lock' \
+            ':(exclude)**/bun.lock' \
+            ':(exclude)Cargo.lock' \
+            ':(exclude)**/Cargo.lock' \
+            ':(exclude)package-lock.json' \
+            ':(exclude)pnpm-lock.yaml' \
+            ':(exclude)yarn.lock' \
+            ':(exclude)**/*.min.*' \
+            ':(exclude)**/*.map' > "$RUNNER_TEMP/pr.diff"
+          if [ ! -s "$RUNNER_TEMP/pr.diff" ]; then
+            echo "No reviewable changes after exclusions"
+            exit 0
+          fi
+          set +e
+          opencode run --standalone --auto --archived --format json \
+            --model opencode-go/glm-5.3-flash \
+            --file "$RUNNER_TEMP/pr.diff" \
+            "Review the attached pull request diff for the MixchatDesktop Tauri shell and its Bun build scripts. Start with a 1-2 sentence summary of what the PR does. Then focus on bugs, security, Rust and Tauri runtime boundaries, build and packaging regressions, and code quality. Open other files only if needed for context, but do not run linters, type checks, tests, or builds. Return concise GitHub-flavored Markdown suitable for a PR comment: prioritize actionable findings and skip style nits. If there are no findings, say so briefly." \
+            > "$RUNNER_TEMP/review.jsonl" 2> "$RUNNER_TEMP/opencode.err"
+          OPENCODE_STATUS=$?
+          set -e
+          if [ "$OPENCODE_STATUS" -ne 0 ]; then
+            echo "OpenCode failed with exit code $OPENCODE_STATUS"
+            cat "$RUNNER_TEMP/opencode.err"
+            tail -n 50 "$RUNNER_TEMP/review.jsonl"
+            exit "$OPENCODE_STATUS"
+          fi
+          jq -rs '
+            [.[] | select(.type == "text")]
+            | (.[-1].part.messageID) as $last
+            | map(select(.part.messageID == $last) | .part.text)
+            | join("\n")
+          ' "$RUNNER_TEMP/review.jsonl" > "$RUNNER_TEMP/review.md"
+          if [ ! -s "$RUNNER_TEMP/review.md" ]; then
+            echo "OpenCode produced no review output"
+            tail -n 50 "$RUNNER_TEMP/review.jsonl"
+            exit 1
+          fi
+          head -c 60000 "$RUNNER_TEMP/review.md" > "$RUNNER_TEMP/review-post.md"
+          {
+            printf '<!-- opencode-review -->\n'
+            cat "$RUNNER_TEMP/review-post.md"
+          } > "$RUNNER_TEMP/review-body.md"
+          COMMENT_IDS=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select((.body // "") | contains("<!-- opencode-review -->")) | .id')
+          EXISTING_ID=$(printf '%s\n' "$COMMENT_IDS" | head -n 1)
+          if [ -n "$EXISTING_ID" ]; then
+            jq -Rs '{body: .}' "$RUNNER_TEMP/review-body.md" \
+              | gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" --input - > /dev/null
+            printf '%s\n' "$COMMENT_IDS" | tail -n +2 | while read -r extra_id; do
+              if [ -n "$extra_id" ]; then
+                gh api --method DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${extra_id}" > /dev/null
+              fi
+            done
+          else
+            gh pr comment "$PR_NUMBER" --body-file "$RUNNER_TEMP/review-body.md"
+          fi

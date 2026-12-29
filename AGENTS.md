@@ -81,7 +81,8 @@ sidecar, which prefers `process.env` over the baked values.
 - `src-tauri/src/downloads_ui.js` - injected download panel and anchor click interception, concatenated into the initialization script
 - `src-tauri/src/alert_ui.js` - injected in-page alert and confirm, replacing the dialog plugin's denied `window.alert` / `window.confirm` overrides
 - `src-tauri/src/menu_ui.js` - injected menu overlay (render, focus restore, modal keys, clipboard actions), concatenated into the initialization script
-- `src-tauri/src/settings.rs` - user YouTube OAuth credentials: validation, atomic storage, commands, and the runtime override forwarded to the sidecar
+- `src-tauri/src/settings.rs` - user YouTube OAuth and TikTok sending credentials: validation, atomic storage, commands, and runtime overrides forwarded to the sidecar
+- `src-tauri/src/tiktok_help.html` - static TikTok credentials setup guide opened in a child window
 - `src-tauri/src/settings_ui.js` - injected credential dialog, concatenated into the initialization script
 - `src-tauri/src/youtube_help.html` - static Google OAuth setup guide opened in a child window
 - `src-tauri/src/updater.rs` - signed update checks, download progress, install and restart for NSIS, AppImage, macOS, and the portable zip

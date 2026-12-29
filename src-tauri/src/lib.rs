@@ -49,6 +49,10 @@ pub fn run() {
             settings::youtube_credentials_save,
             settings::youtube_credentials_clear,
             settings::youtube_credentials_help,
+            settings::tiktok_credentials_status,
+            settings::tiktok_credentials_save,
+            settings::tiktok_credentials_clear,
+            settings::tiktok_credentials_help,
             downloads::download_start,
             downloads::download_snapshot,
             downloads::download_cancel,
@@ -95,6 +99,12 @@ pub fn run() {
                 !config::twitch_only(),
                 redirect_uri,
                 app_config.youtube_credentials.clone(),
+            ));
+            app.manage(settings::TikTokSettingsState::new(
+                app_config.tiktok_credentials_path.clone(),
+                app_config.mode != config::Mode::Dev,
+                !config::twitch_only(),
+                app_config.tiktok_credentials.clone(),
             ));
 
             logger.info(format!(
@@ -351,6 +361,63 @@ pub(crate) fn open_youtube_help<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri:
                 let _ = window.set_focus();
             }
             Err(error) => eprintln!("[youtube-help] failed to open: {error}"),
+        }
+    });
+
+    Ok(())
+}
+
+/// Opens the TikTok credentials setup guide in a child webview. The page is
+/// written to the app data directory so it needs no IPC or network request.
+pub(crate) fn open_tiktok_help<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    let base = app
+        .try_state::<Arc<ServerState>>()
+        .map(|state| state.url().to_string())
+        .unwrap_or_else(|| "http://localhost:3000".to_string());
+    let credentials_url = format!("{}/desktop/tiktok-credentials", base.trim_end_matches('/'));
+    let url = write_static_page(
+        app,
+        "tiktok-help.html",
+        &settings::tiktok_help_html(&credentials_url),
+    )?;
+
+    if let Some(window) = app.get_webview_window("tiktok-help") {
+        let _ = window.navigate(url);
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let navigation_app = app.clone();
+        let navigation_credentials_url = credentials_url.clone();
+        let window = WebviewWindowBuilder::new(&app, "tiktok-help", WebviewUrl::External(url))
+            .title("TikTok credentials help")
+            .theme(Some(tauri::Theme::Dark))
+            .inner_size(640.0, 760.0)
+            .min_inner_size(420.0, 500.0)
+            .center()
+            .on_navigation(move |target| {
+                if target.as_str() == navigation_credentials_url {
+                    crate::menu::open_tiktok_credentials(&navigation_app);
+                    return false;
+                }
+                if matches!(target.scheme(), "http" | "https") {
+                    open_external_url(&navigation_app, target);
+                    return false;
+                }
+                true
+            })
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .build();
+        match window {
+            Ok(window) => {
+                let _ = window.set_theme(Some(tauri::Theme::Dark));
+                let _ = window.set_focus();
+            }
+            Err(error) => eprintln!("[tiktok-help] failed to open: {error}"),
         }
     });
 

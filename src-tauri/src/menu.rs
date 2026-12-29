@@ -15,6 +15,10 @@ enum MenuItemDef {
         #[serde(skip_serializing_if = "Option::is_none")]
         shortcut: Option<String>,
     },
+    Submenu {
+        label: String,
+        items: Vec<MenuItemDef>,
+    },
 }
 
 /// Payload handed to the webview's menu overlay.
@@ -53,7 +57,7 @@ enum MenuKind {
 /// The flat item list shown in the menu. Context menus add the clipboard and
 /// selection items and omit the app-wide commands after Toggle Fullscreen.
 fn menu_items<R: Runtime>(app: &AppHandle<R>, kind: MenuKind) -> Vec<MenuItemDef> {
-    use MenuItemDef::{Item, Separator};
+    use MenuItemDef::{Item, Separator, Submenu};
     let version = app.package_info().version.to_string();
     let mut items = Vec::new();
 
@@ -145,15 +149,31 @@ fn menu_items<R: Runtime>(app: &AppHandle<R>, kind: MenuKind) -> Vec<MenuItemDef
         shortcut: None,
     });
     if !crate::config::twitch_only() {
-        items.push(Item {
-            id: "youtube-credentials".into(),
-            label: "YouTube OAuth credentials".into(),
-            shortcut: None,
-        });
-        items.push(Item {
-            id: "youtube-credentials-help".into(),
-            label: "YouTube credentials help".into(),
-            shortcut: None,
+        items.push(Submenu {
+            label: "Use my own credentials".into(),
+            items: vec![
+                Item {
+                    id: "youtube-credentials".into(),
+                    label: "YouTube OAuth credentials".into(),
+                    shortcut: None,
+                },
+                Item {
+                    id: "youtube-credentials-help".into(),
+                    label: "YouTube credentials help".into(),
+                    shortcut: None,
+                },
+                Separator,
+                Item {
+                    id: "tiktok-credentials".into(),
+                    label: "TikTok credentials".into(),
+                    shortcut: None,
+                },
+                Item {
+                    id: "tiktok-credentials-help".into(),
+                    label: "TikTok credentials help".into(),
+                    shortcut: None,
+                },
+            ],
         });
     }
     items.push(Separator);
@@ -240,6 +260,22 @@ pub(crate) fn open_youtube_credentials<R: Runtime>(app: &AppHandle<R>) {
     let _ = window.show();
     let _ = window.set_focus();
     let _ = webview.eval("window.__MIXCHAT_SETTINGS__&&window.__MIXCHAT_SETTINGS__.open();");
+}
+
+/// Open the TikTok credentials dialog in the active workspace window. Used by
+/// the menu and by the help window's "open credentials" link.
+pub(crate) fn open_tiktok_credentials<R: Runtime>(app: &AppHandle<R>) {
+    if crate::config::twitch_only() {
+        return;
+    }
+    let Some(webview) = target_webview(app, None) else {
+        return;
+    };
+    let window = webview.window();
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    let _ = webview.eval("window.__MIXCHAT_SETTINGS__&&window.__MIXCHAT_SETTINGS__.openTikTok();");
 }
 
 pub fn handle_id<R: Runtime>(app: &AppHandle<R>, target: Option<&str>, id: &str) {
@@ -337,6 +373,17 @@ pub fn handle_id<R: Runtime>(app: &AppHandle<R>, target: Option<&str>, id: &str)
             }
             if let Err(error) = crate::open_youtube_help(app) {
                 eprintln!("[youtube-help] failed: {error}");
+            }
+        }
+        "tiktok-credentials" => {
+            open_tiktok_credentials(app);
+        }
+        "tiktok-credentials-help" => {
+            if crate::config::twitch_only() {
+                return;
+            }
+            if let Err(error) = crate::open_tiktok_help(app) {
+                eprintln!("[tiktok-help] failed: {error}");
             }
         }
         "check-updates" => crate::updater::check_manual(app.clone()),
