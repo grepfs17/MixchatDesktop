@@ -39,6 +39,9 @@ test("isSensitiveKey ignores public keys and flags secret suffixes", () => {
   assert.equal(isSensitiveKey("TWITCH_CLIENT_SECRET"), true);
   assert.equal(isSensitiveKey("YOUTUBE_REFRESH_TOKEN"), true);
   assert.equal(isSensitiveKey("SESSION_COOKIE"), true);
+  assert.equal(isSensitiveKey("TIKTOK_SESSION_ID"), true);
+  assert.equal(isSensitiveKey("TIKTOK_API_KEY"), true);
+  assert.equal(isSensitiveKey("TIKTOK_OWNER_TWITCH"), false);
   assert.equal(isSensitiveKey("PLAIN_VALUE"), false);
   assert.equal(isSensitiveKey(""), false);
 });

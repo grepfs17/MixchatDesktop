@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager};
 
-use crate::settings::{load_credentials, YoutubeCredentials, YOUTUBE_CREDENTIALS_FILE};
+use crate::settings::{
+    load_credentials, load_tiktok_credentials, TikTokCredentials, YoutubeCredentials,
+    TIKTOK_CREDENTIALS_FILE, YOUTUBE_CREDENTIALS_FILE,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -44,6 +47,10 @@ pub struct AppConfig {
     /// Complete saved pair loaded at startup. `ServerState` seeds its runtime
     /// environment from this, then the menu commands update that live copy.
     pub youtube_credentials: Option<YoutubeCredentials>,
+    pub tiktok_credentials_path: PathBuf,
+    /// User-supplied TikTok sending credentials. Applied as runtime environment
+    /// on the sidecar so secrets never enter the compiled bundle.
+    pub tiktok_credentials: Option<TikTokCredentials>,
     pub client_dir: Option<PathBuf>,
     /// Environment values the server must receive. The child inherits the
     /// process environment, so this only contains file values and overrides.
@@ -60,6 +67,7 @@ impl AppConfig {
         std::fs::create_dir_all(&data_dir)?;
         std::fs::create_dir_all(&log_dir)?;
         let youtube_credentials_path = data_dir.join(YOUTUBE_CREDENTIALS_FILE);
+        let tiktok_credentials_path = data_dir.join(TIKTOK_CREDENTIALS_FILE);
 
         // `.env` search order. The repository (CARGO_MANIFEST_DIR) and cwd
         // candidates are debug-only: a release binary must not read a planted
@@ -201,6 +209,7 @@ impl AppConfig {
         // the server bundle. It is applied as runtime environment by
         // `ServerState` so clearing it later restores the baked values.
         let youtube_credentials = load_credentials(&youtube_credentials_path);
+        let tiktok_credentials = load_tiktok_credentials(&tiktok_credentials_path);
 
         let song_queue = data_dir.join("song-queue");
         let wheel = data_dir.join("wheel");
@@ -230,6 +239,8 @@ impl AppConfig {
             log_dir,
             youtube_credentials_path,
             youtube_credentials,
+            tiktok_credentials_path,
+            tiktok_credentials,
             client_dir,
             env,
         })
@@ -341,6 +352,10 @@ fn is_sidecar_env_key(key: &str) -> bool {
         "MIXCHAT_SONG_QUEUE_DIR",
         "MIXCHAT_WHEEL_DIR",
         "MIXCHAT_STREAM_TOOLS_DIR",
+        "TIKTOK_API_KEY",
+        "TIKTOK_SESSION_ID",
+        "TIKTOK_TT_TARGET_IDC",
+        "TIKTOK_OWNER_TWITCH",
     ];
     if ALLOWED.contains(&key) {
         return true;
@@ -381,6 +396,10 @@ mod tests {
         assert!(is_sidecar_env_key("MIXCHAT_SONG_QUEUE_DIR"));
         assert!(is_sidecar_env_key("PUBLIC_YOUTUBE_CLIENT_ID"));
         assert!(is_sidecar_env_key("YOUTUBE_CLIENT_SECRET"));
+        assert!(is_sidecar_env_key("TIKTOK_API_KEY"));
+        assert!(is_sidecar_env_key("TIKTOK_SESSION_ID"));
+        assert!(is_sidecar_env_key("TIKTOK_TT_TARGET_IDC"));
+        assert!(is_sidecar_env_key("TIKTOK_OWNER_TWITCH"));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crate::config::{AppConfig, Mode};
 use crate::logger::Logger;
 use crate::loopback::LoopbackGuard;
-use crate::settings::YoutubeCredentials;
+use crate::settings::{TikTokCredentials, YoutubeCredentials};
 
 pub struct ServerState {
     config: AppConfig,
@@ -62,7 +62,8 @@ impl Drop for ServerState {
 
 impl ServerState {
     pub fn new(config: AppConfig, logger: Arc<Logger>) -> Self {
-        let runtime_env = youtube_runtime_env(config.youtube_credentials.as_ref());
+        let mut runtime_env = youtube_runtime_env(config.youtube_credentials.as_ref());
+        runtime_env.extend(tiktok_runtime_env(config.tiktok_credentials.as_ref()));
 
         Self {
             config,
@@ -112,6 +113,17 @@ impl ServerState {
             env.insert("PUBLIC_YOUTUBE_CLIENT_ID".to_string(), client_id);
             env.insert("YOUTUBE_CLIENT_SECRET".to_string(), client_secret);
         }
+    }
+
+    /// Apply or clear user-supplied TikTok sending credentials on the next
+    /// spawn. `None` removes the runtime overrides so inherited environment or
+    /// disk `.env` values can apply again.
+    pub fn set_tiktok_credentials(&self, credentials: Option<&TikTokCredentials>) {
+        let mut env = self.runtime_env.lock().unwrap();
+        for key in TIKTOK_ENV_KEYS {
+            env.remove(*key);
+        }
+        env.extend(tiktok_runtime_env(credentials));
     }
 
     pub fn restart(self: &Arc<Self>) {
@@ -583,6 +595,33 @@ fn youtube_runtime_env(
     env
 }
 
+const TIKTOK_ENV_KEYS: &[&str] = &[
+    "TIKTOK_API_KEY",
+    "TIKTOK_SESSION_ID",
+    "TIKTOK_TT_TARGET_IDC",
+    "TIKTOK_OWNER_TWITCH",
+];
+
+fn tiktok_runtime_env(
+    credentials: Option<&TikTokCredentials>,
+) -> std::collections::HashMap<String, String> {
+    let Some(credentials) = credentials else {
+        return std::collections::HashMap::new();
+    };
+    [
+        ("TIKTOK_API_KEY", credentials.api_key.as_str()),
+        ("TIKTOK_SESSION_ID", credentials.session_id.as_str()),
+        (
+            "TIKTOK_TT_TARGET_IDC",
+            credentials.tt_target_idc.as_str(),
+        ),
+        ("TIKTOK_OWNER_TWITCH", credentials.owner_twitch.as_str()),
+    ]
+    .into_iter()
+    .map(|(key, value)| (key.to_string(), value.to_string()))
+    .collect()
+}
+
 fn resolve_addr(host: &str, port: u16) -> Option<SocketAddr> {
     (health_host(host), port)
         .to_socket_addrs()
@@ -711,6 +750,35 @@ mod tests {
     #[test]
     fn no_saved_youtube_pair_leaves_environment_untouched() {
         assert!(youtube_runtime_env(None).is_empty());
+    }
+
+    #[test]
+    fn saved_tiktok_credentials_are_applied_together() {
+        let credentials = TikTokCredentials {
+            api_key: "api-key".to_string(),
+            session_id: "session-id".to_string(),
+            tt_target_idc: "useast2a".to_string(),
+            owner_twitch: "owner".to_string(),
+        };
+        let env = tiktok_runtime_env(Some(&credentials));
+        assert_eq!(
+            env.get("TIKTOK_API_KEY").map(String::as_str),
+            Some("api-key")
+        );
+        assert_eq!(
+            env.get("TIKTOK_SESSION_ID").map(String::as_str),
+            Some("session-id")
+        );
+        assert_eq!(
+            env.get("TIKTOK_TT_TARGET_IDC").map(String::as_str),
+            Some("useast2a")
+        );
+        assert_eq!(
+            env.get("TIKTOK_OWNER_TWITCH").map(String::as_str),
+            Some("owner")
+        );
+        assert_eq!(env.len(), 4);
+        assert!(tiktok_runtime_env(None).is_empty());
     }
 
     #[test]

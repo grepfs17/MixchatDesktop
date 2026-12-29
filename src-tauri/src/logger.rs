@@ -122,6 +122,8 @@ fn redact_key_values(out: &mut String) {
         "client_secret",
         "code_verifier",
         "potoken",
+        "sessionid",
+        "session_id",
     ];
     let lower = out.to_ascii_lowercase();
     let lower_bytes = lower.as_bytes();

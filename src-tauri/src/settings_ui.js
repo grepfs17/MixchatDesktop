@@ -155,6 +155,7 @@
   let busy = false;
   let available = true;
   let fields = null;
+  let kind = "youtube";
 
   function invoke(command, args) {
     const internals = window.__TAURI_INTERNALS__;
@@ -200,10 +201,10 @@
     busy = value;
     if (!fields) return;
     const disabled = value || !available;
-    for (const input of [fields.clientId, fields.clientSecret]) input.disabled = disabled;
-    fields.showSecret.disabled = disabled;
+    for (const input of fields.inputs) input.disabled = disabled;
+    for (const button of fields.showButtons) button.disabled = disabled;
     fields.save.disabled = disabled;
-    fields.clear.disabled = disabled;
+    fields.clear.disabled = disabled || !fields.configured;
     fields.close.disabled = value;
   }
 
@@ -211,14 +212,28 @@
     status = next;
     available = next.enabled !== false;
     if (!fields) return;
-    fields.clientId.value = next.clientId || "";
-    fields.clientSecret.value = "";
-    fields.clientSecret.placeholder = next.hasClientSecret
-      ? "Enter a new secret to replace the saved one"
-      : "GOCSPX-...";
-    fields.clear.hidden = !next.configured || !available;
-    fields.redirect.textContent = next.redirectUri;
-    fields.path.textContent = next.path;
+    fields.configured = next.configured === true;
+    if (kind === "youtube") {
+      fields.clientId.value = next.clientId || "";
+      fields.clientSecret.value = "";
+      fields.clientSecret.placeholder = next.hasClientSecret
+        ? "Enter a new secret to replace the saved one"
+        : "GOCSPX-...";
+      fields.redirect.textContent = next.redirectUri;
+    } else {
+      fields.apiKey.value = "";
+      fields.sessionId.value = "";
+      fields.apiKey.placeholder = next.hasApiKey
+        ? "Enter a new API key to replace the saved one"
+        : "Paste your Euler Stream API key";
+      fields.sessionId.placeholder = next.hasSessionId
+        ? "Enter a new session ID to replace the saved one"
+        : "Paste the sessionid cookie value";
+      fields.ownerTwitch.value = next.ownerTwitch || "";
+      fields.ttTargetIdc.value = next.ttTargetIdc || "";
+    }
+    fields.clear.hidden = !fields.configured || !available;
+    fields.path.textContent = next.path || "";
   }
 
   async function waitForServer() {
@@ -252,7 +267,9 @@
 
   async function openHelp() {
     try {
-      await invoke("youtube_credentials_help");
+      await invoke(
+        kind === "youtube" ? "youtube_credentials_help" : "tiktok_credentials_help",
+      );
     } catch (error) {
       setStatus(String(error || "Could not open the help page."), "error");
     }
@@ -260,6 +277,14 @@
 
   async function save() {
     if (busy || !available) return;
+    if (kind === "youtube") {
+      await saveYoutube();
+    } else {
+      await saveTiktok();
+    }
+  }
+
+  async function saveYoutube() {
     const clientId = fields.clientId.value.trim();
     const clientSecret = fields.clientSecret.value.trim();
     if (!clientId) {
@@ -303,17 +328,84 @@
     }
   }
 
+  async function saveTiktok() {
+    const apiKey = fields.apiKey.value.trim();
+    const sessionId = fields.sessionId.value.trim();
+    const ttTargetIdc = fields.ttTargetIdc.value.trim();
+    const ownerTwitch = fields.ownerTwitch.value.trim();
+    if (!apiKey) {
+      setStatus("Enter an Euler Stream API key.", "error");
+      fields.apiKey.focus();
+      return;
+    }
+    if (!sessionId) {
+      setStatus("Enter the TikTok session ID.", "error");
+      fields.sessionId.focus();
+      return;
+    }
+    if (!ownerTwitch) {
+      setStatus("Enter the owner Twitch login.", "error");
+      fields.ownerTwitch.focus();
+      return;
+    }
+
+    setBusy(true);
+    setStatus("Saving credentials...", "");
+    try {
+      const next = await invoke("tiktok_credentials_save", {
+        apiKey,
+        sessionId,
+        ttTargetIdc,
+        ownerTwitch,
+      });
+      updateFromStatus(next);
+      if (!next.managedServer) {
+        setStatus(
+          "Saved. Dev mode uses an external server, so set these values there and restart it.",
+          "warn",
+        );
+        return;
+      }
+      setStatus("Saved. Restarting the local server...", "ok");
+      const ready = await waitForServer();
+      setStatus(
+        ready
+          ? "Saved. The server is using the new TikTok credentials. Sign in with the owner Twitch account to send."
+          : "Saved, but the server is taking longer to restart. Reload the app if sending stays unavailable.",
+        ready ? "ok" : "warn",
+      );
+    } catch (error) {
+      setStatus(String(error || "Could not save the credentials."), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function clear() {
     if (busy || !available) return;
     if (typeof window.__MIXCHAT_CONFIRM__ !== "function") {
       setStatus("Could not open the confirmation dialog.", "error");
       return;
     }
-    const confirmed = await window.__MIXCHAT_CONFIRM__(
-      "Remove the custom OAuth client and use the built-in one?",
-      { confirmLabel: "Remove", destructive: true },
-    );
-    if (!confirmed) return;
+    if (kind === "youtube") {
+      await clearYoutube();
+    } else {
+      await clearTiktok();
+    }
+  }
+
+  async function confirmRemoval(message) {
+    const confirmed = await window.__MIXCHAT_CONFIRM__(message, {
+      confirmLabel: "Remove",
+      destructive: true,
+    });
+    return Boolean(confirmed);
+  }
+
+  async function clearYoutube() {
+    if (!(await confirmRemoval("Remove the custom OAuth client and use the built-in one?"))) {
+      return;
+    }
 
     setBusy(true);
     setStatus("Removing custom credentials...", "");
@@ -327,12 +419,46 @@
         );
         return;
       }
-      setStatus("Saved. Restarting the local server...", "ok");
+      setStatus("Removed. Restarting the local server...", "ok");
       const ready = await waitForServer();
       setStatus(
         ready
           ? "The built-in OAuth client is active again. Sign in to YouTube again."
           : "Credentials removed, but the server is taking longer to restart. Reload the app if sign-in fails.",
+        ready ? "ok" : "warn",
+      );
+    } catch (error) {
+      setStatus(String(error || "Could not remove the credentials."), "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearTiktok() {
+    if (
+      !(await confirmRemoval("Remove the saved TikTok credentials?"))
+    ) {
+      return;
+    }
+
+    setBusy(true);
+    setStatus("Removing TikTok credentials...", "");
+    try {
+      const next = await invoke("tiktok_credentials_clear");
+      updateFromStatus(next);
+      if (!next.managedServer) {
+        setStatus(
+          "Removed. Dev mode uses an external server, so remove its TikTok credentials and restart it.",
+          "warn",
+        );
+        return;
+      }
+      setStatus("Removed. Restarting the local server...", "ok");
+      const ready = await waitForServer();
+      setStatus(
+        ready
+          ? "Saved TikTok credentials removed."
+          : "Credentials removed, but the server is taking longer to restart. Reload the app if sending stays enabled.",
         ready ? "ok" : "warn",
       );
     } catch (error) {
@@ -379,11 +505,12 @@
     }
   }
 
-  async function open() {
+  async function openYoutube() {
     if (overlay) {
-      if (fields) fields.clientId.focus();
+      if (fields && fields.focusFirst) fields.focusFirst.focus();
       return;
     }
+    kind = "youtube";
 
     ensureStyle();
     opener = document.activeElement;
@@ -461,13 +588,16 @@
     fields = {
       clientId: clientIdInput,
       clientSecret: secretInput,
-      showSecret,
+      inputs: [clientIdInput, secretInput],
+      showButtons: [showSecret],
       save: saveButton,
       clear: clearButton,
       close: closeButton,
       status: statusLine,
       redirect,
       path: pathLine,
+      focusFirst: clientIdInput,
+      configured: false,
     };
 
     panel = el(
@@ -587,10 +717,280 @@
         );
       }
     } catch (error) {
+      available = false;
+      setBusy(false);
       setStatus(String(error || "Could not load the saved credentials."), "error");
     }
     clientIdInput.focus();
   }
 
-  window.__MIXCHAT_SETTINGS__ = { open, close };
+  async function openTiktok() {
+    if (overlay) {
+      if (fields && fields.focusFirst) fields.focusFirst.focus();
+      return;
+    }
+    kind = "tiktok";
+
+    ensureStyle();
+    opener = document.activeElement;
+
+    const apiKeyInput = el("input", {
+      className: "mxc-settings-input",
+      type: "password",
+      spellcheck: "false",
+      autocomplete: "off",
+      placeholder: "Paste your Euler Stream API key",
+      "aria-label": "Euler Stream API key",
+    });
+    const sessionInput = el("input", {
+      className: "mxc-settings-input",
+      type: "password",
+      spellcheck: "false",
+      autocomplete: "off",
+      placeholder: "Paste the sessionid cookie value",
+      "aria-label": "TikTok session ID",
+    });
+    const targetIdcInput = el("input", {
+      className: "mxc-settings-input",
+      type: "text",
+      spellcheck: "false",
+      autocomplete: "off",
+      placeholder: "useast1a",
+      "aria-label": "TikTok target IDC",
+    });
+    const ownerTwitchInput = el("input", {
+      className: "mxc-settings-input",
+      type: "text",
+      spellcheck: "false",
+      autocomplete: "off",
+      placeholder: "your_twitch_login",
+      "aria-label": "Owner Twitch login",
+    });
+    const makeShowButton = (input, label) => {
+      const button = el(
+        "button",
+        {
+          className: "mxc-settings-button",
+          type: "button",
+          "aria-label": `Show or hide the ${label}`,
+          onclick: () => {
+            const hidden = input.type === "password";
+            input.type = hidden ? "text" : "password";
+            button.textContent = hidden ? "Hide" : "Show";
+          },
+        },
+        "Show",
+      );
+      return button;
+    };
+    const showApiKey = makeShowButton(apiKeyInput, "API key");
+    const showSession = makeShowButton(sessionInput, "session ID");
+    const statusLine = el("p", {
+      className: "mxc-settings-status",
+      role: "status",
+      "aria-live": "polite",
+    });
+    const pathLine = el("p", { className: "mxc-settings-path", text: "" });
+    const saveButton = el(
+      "button",
+      {
+        className: "mxc-settings-button",
+        type: "button",
+        "data-variant": "primary",
+        onclick: () => void save(),
+      },
+      "Save and restart",
+    );
+    const clearButton = el(
+      "button",
+      {
+        className: "mxc-settings-button",
+        type: "button",
+        "data-variant": "danger",
+        hidden: true,
+        onclick: () => void clear(),
+      },
+      "Remove saved credentials",
+    );
+    const closeButton = el(
+      "button",
+      {
+        className: "mxc-settings-button",
+        type: "button",
+        onclick: close,
+      },
+      "Close",
+    );
+
+    fields = {
+      apiKey: apiKeyInput,
+      sessionId: sessionInput,
+      ttTargetIdc: targetIdcInput,
+      ownerTwitch: ownerTwitchInput,
+      inputs: [apiKeyInput, sessionInput, targetIdcInput, ownerTwitchInput],
+      showButtons: [showApiKey, showSession],
+      save: saveButton,
+      clear: clearButton,
+      close: closeButton,
+      status: statusLine,
+      path: pathLine,
+      focusFirst: apiKeyInput,
+      configured: false,
+    };
+
+    panel = el(
+      "section",
+      {
+        className: "mxc-settings-panel",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "mxc-settings-title",
+        onkeydown: (event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            close();
+          } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            void save();
+          } else {
+            trapFocus(event);
+          }
+        },
+      },
+      el(
+        "h2",
+        { className: "mxc-settings-title", id: "mxc-settings-title" },
+        "TikTok live credentials",
+      ),
+      el(
+        "p",
+        { className: "mxc-settings-intro" },
+        "Add an Euler Stream API key and a TikTok session so you can send messages from your TikTok account while watching a linked live chat. Reading TikTok chat works without these credentials. Create a key in the ",
+        el(
+          "a",
+          {
+            href: "https://www.eulerstream.com/register",
+            target: "_blank",
+            rel: "noreferrer",
+          },
+          "Euler Stream dashboard",
+        ),
+        ".",
+      ),
+      el(
+        "p",
+        { className: "mxc-settings-hint" },
+        el(
+          "button",
+          {
+            className: "mxc-settings-link",
+            type: "button",
+            onclick: () => void openHelp(),
+          },
+          "How to get these credentials",
+        ),
+        " opens a step-by-step guide in a separate window.",
+      ),
+      el(
+        "div",
+        { className: "mxc-settings-field" },
+        el("label", { className: "mxc-settings-label" }, "Euler Stream API key"),
+        el("div", { className: "mxc-settings-secret-row" }, apiKeyInput, showApiKey),
+      ),
+      el(
+        "div",
+        { className: "mxc-settings-field" },
+        el("label", { className: "mxc-settings-label" }, "TikTok session ID"),
+        el("div", { className: "mxc-settings-secret-row" }, sessionInput, showSession),
+      ),
+      el(
+        "p",
+        { className: "mxc-settings-hint" },
+        "Copy the ",
+        el("code", { text: "sessionid" }),
+        " cookie value from tiktok.com in your own browser, without the ",
+        el("code", { text: "sessionid=" }),
+        " prefix.",
+      ),
+      el(
+        "div",
+        { className: "mxc-settings-field" },
+        el("label", { className: "mxc-settings-label" }, "TikTok target IDC (optional)"),
+        targetIdcInput,
+      ),
+      el(
+        "p",
+        { className: "mxc-settings-hint" },
+        "Copy the ",
+        el("code", { text: "tt-target-idc" }),
+        " cookie value. Leave blank to use useast1a.",
+      ),
+      el(
+        "div",
+        { className: "mxc-settings-field" },
+        el("label", { className: "mxc-settings-label" }, "Owner Twitch login"),
+        ownerTwitchInput,
+      ),
+      el(
+        "p",
+        { className: "mxc-settings-hint" },
+        "Only this Twitch channel can send, and only while you are signed in as its broadcaster. The TikTok session cookie is equivalent to your account password, is stored on this computer, and is never shown again after saving. Sending requires an Euler Stream paid plan that includes Send room chat.",
+      ),
+      el(
+        "p",
+        { className: "mxc-settings-hint" },
+        "Saving restarts the local server. Open TikTok chats reconnect automatically.",
+      ),
+      statusLine,
+      el(
+        "div",
+        { className: "mxc-settings-actions" },
+        saveButton,
+        clearButton,
+        el("span", { className: "mxc-settings-spacer" }),
+        closeButton,
+      ),
+      pathLine,
+    );
+
+    overlay = el(
+      "div",
+      {
+        className: "mxc-settings-overlay",
+        onclick: (event) => {
+          if (event.target === overlay) close();
+        },
+      },
+      panel,
+    );
+    document.body.appendChild(overlay);
+
+    setStatus("Loading saved credentials...", "");
+    try {
+      const next = await invoke("tiktok_credentials_status");
+      updateFromStatus(next);
+      setBusy(false);
+      if (!next.enabled) {
+        setStatus("TikTok integrations are disabled in this build.", "warn");
+      } else {
+        setStatus(
+          next.configured
+            ? "TikTok credentials are saved. Enter both secrets again to replace them."
+            : "No TikTok credentials saved. Enter them below to enable sending.",
+          "",
+        );
+      }
+    } catch (error) {
+      available = false;
+      setBusy(false);
+      setStatus(String(error || "Could not load the saved credentials."), "error");
+    }
+    apiKeyInput.focus();
+  }
+
+  function open() {
+    return openYoutube();
+  }
+
+  window.__MIXCHAT_SETTINGS__ = { open, openTikTok: openTiktok, close };
 })();

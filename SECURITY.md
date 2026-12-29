@@ -28,6 +28,7 @@ The build profile is chosen by whether `.env.desktop` exists at build time (see
 | Public Google/YouTube client ID | Yes | Public identifier |
 | Google **Desktop-app** client secret | Yes | Non-confidential by Google's classification |
 | User-supplied YouTube client ID and secret | **No, only at runtime** | Stored in the app data folder and passed to the sidecar through its environment |
+| User-supplied TikTok API key and session ID | **No, only at runtime** | Stored in the app data folder and passed to the sidecar through its environment |
 | Hosted-site Google web client ID | No | Overridden by `.env.desktop` |
 | Hosted-site Google web client secret | **No** | Build guard fails if present |
 | `YT_PROXY` / `YT_PROXY_TOKEN` | **No** | Never set by the desktop profile |
@@ -92,6 +93,19 @@ accepts loopback redirects without a redirect URI field, so a desktop client
 needs no extra registration. A **Web application** client would need
 `http://localhost:<port>/auth/youtube/callback` registered for the same port.
 
+## Runtime TikTok credentials
+
+The menu's **TikTok credentials** item lets a user enable TikTok message
+sending with their own Euler Stream API key and TikTok session cookie. The
+shell validates the API key, `sessionid` value, optional target IDC (default
+`useast1a`), and owner Twitch login, then writes `tiktok-credentials.json` in
+the app data folder with mode `0600` on Unix. The values are forwarded only to
+the spawned sidecar as `TIKTOK_API_KEY`, `TIKTOK_SESSION_ID`,
+`TIKTOK_TT_TARGET_IDC`, and `TIKTOK_OWNER_TWITCH`, never baked into the bundle
+or returned by the status command. Removing the credentials deletes the file
+and clears the runtime overrides. Sidecar logs redact `sessionid` and API key
+values.
+
 ## Auth handoff
 
 Google sign-in runs in the system browser, so the app window cannot receive the
@@ -121,8 +135,8 @@ bun run check:secrets
 It scans the compiled output for:
 
 - the hosted site's sensitive values (`*_SECRET`, `*_TOKEN`, `*_COOKIE`,
-  `*_POTOKEN` from the environment and `../Mixchat/.env`) that are not also
-  provided by `.env.desktop`; and
+  `*_POTOKEN`, `*_API_KEY`, `TIKTOK_SESSION_ID` from the environment and
+  `../Mixchat/.env`) that are not also provided by `.env.desktop`; and
 - any Google client secret (`GOCSPX-...`) that is not the one from
   `.env.desktop`.
 

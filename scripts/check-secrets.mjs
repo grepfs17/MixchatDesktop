@@ -34,6 +34,7 @@ const URL_CREDENTIALS_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i;
 /** A key is treated as sensitive unless it is explicitly public. */
 export function isSensitiveKey(key) {
   if (!key || key.startsWith("PUBLIC_")) return false;
+  if (key === "TIKTOK_SESSION_ID") return true;
   if (SENSITIVE_SUFFIXES.some((suffix) => key.endsWith(suffix))) return true;
   // Heuristic: any non-public key whose *value* looks like a credentialed URL.
   return false;
