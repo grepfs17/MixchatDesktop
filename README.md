@@ -11,8 +11,6 @@ checkout `../Mixchat` and is not forked here.
 
 ![Mixchat desktop running a Twitch stream with the channel list, player, and live chat visible](./docs/screenshots/app.webp)
 
-![Mixchat first-run setup dialog](./docs/screenshots/app2.jpg)
-
 ## Download
 
 Get the newest build from the
