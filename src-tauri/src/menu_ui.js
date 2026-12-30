@@ -402,10 +402,35 @@
     // modifier combinations stay in the menu, so nothing else needs a guard.
   }
 
+  function isOpen() {
+    return !!overlay && overlay.style.display !== "none";
+  }
+
   document.addEventListener("keydown", onKeydown, true);
-  window.addEventListener("blur", () => close());
+  window.addEventListener("blur", () => {
+    // Focus can move between webviews while the app stays active, and a focus
+    // change queued before the menu opened can arrive just after it. Only
+    // dismiss once focus has actually left this webview.
+    setTimeout(() => {
+      if (isOpen() && !document.hasFocus()) close(true);
+    }, 0);
+  });
   window.addEventListener("resize", () => close());
-  window.addEventListener("scroll", () => close(), true);
+  window.addEventListener("scroll", (event) => {
+    if (!isOpen()) return;
+    // Ignore scrolling inside the menu or nested widgets such as a live chat.
+    // Only scrolling the page itself moves what the menu was anchored to.
+    if (overlay.contains(event.target)) return;
+    const target = event.target;
+    if (
+      target === document ||
+      target === document.documentElement ||
+      target === document.body ||
+      target === window
+    ) {
+      close(true);
+    }
+  }, true);
 
   window.__MIXCHAT_MENU__ = { open, close };
 })();
