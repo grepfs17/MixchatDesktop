@@ -8,23 +8,31 @@ const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 pub struct Logger {
     file: Mutex<Option<File>>,
     path: PathBuf,
+    max_bytes: u64,
 }
 
 impl Logger {
     pub fn new(log_dir: &Path) -> std::io::Result<Self> {
+        Self::with_max_bytes(log_dir, MAX_LOG_BYTES)
+    }
+
+    fn with_max_bytes(log_dir: &Path, max_bytes: u64) -> std::io::Result<Self> {
         std::fs::create_dir_all(log_dir)?;
         let path = log_dir.join("mixchat-server.log");
 
         if let Ok(meta) = std::fs::metadata(&path) {
-            if meta.len() > MAX_LOG_BYTES {
-                let _ = std::fs::rename(&path, log_dir.join("mixchat-server.log.1"));
+            if meta.len() > max_bytes {
+                if let Err(err) = rotate_log(&path) {
+                    eprintln!("[logger] failed to rotate log at startup: {err}");
+                }
             }
         }
 
-        let file = OpenOptions::new().create(true).append(true).open(&path)?;
+        let file = open_log(&path)?;
         Ok(Self {
             file: Mutex::new(Some(file)),
             path,
+            max_bytes,
         })
     }
 
@@ -55,12 +63,44 @@ impl Logger {
         );
         eprintln!("{line}");
         if let Ok(mut guard) = self.file.lock() {
-            if let Some(file) = guard.as_mut() {
+            if let Some(mut file) = guard.take() {
+                let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+                let incoming = line.len() as u64 + 1;
+                if size > 0 && size.saturating_add(incoming) > self.max_bytes {
+                    drop(file);
+                    if let Err(err) = rotate_log(&self.path) {
+                        eprintln!("[logger] failed to rotate log: {err}");
+                    }
+                    match open_log(&self.path) {
+                        Ok(new_file) => file = new_file,
+                        Err(err) => {
+                            eprintln!("[logger] failed to reopen log: {err}");
+                            return;
+                        }
+                    }
+                }
                 let _ = writeln!(file, "{line}");
                 let _ = file.flush();
+                *guard = Some(file);
             }
         }
     }
+}
+
+fn open_log(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new().create(true).append(true).open(path)
+}
+
+fn rotate_log(path: &Path) -> std::io::Result<()> {
+    let mut rotated = path.as_os_str().to_os_string();
+    rotated.push(".1");
+    let rotated = PathBuf::from(rotated);
+    match std::fs::remove_file(&rotated) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    std::fs::rename(path, rotated)
 }
 
 /// Strip credentials from URLs and obvious secrets before a line reaches the
@@ -302,5 +342,51 @@ mod tests {
         let out = redact("token=abc123secret&secret=def456secret");
         assert!(!out.contains("abc123secret"));
         assert!(!out.contains("def456secret"));
+    }
+
+    #[test]
+    fn rotates_during_writes_and_replaces_old_rotated_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let logger = Logger::with_max_bytes(dir.path(), 96).unwrap();
+
+        // First line lands in the active log.
+        logger.info("first-line");
+        let active = dir.path().join("mixchat-server.log");
+        let rotated = dir.path().join("mixchat-server.log.1");
+        assert!(std::fs::read_to_string(&active)
+            .unwrap()
+            .contains("first-line"));
+        assert!(!rotated.exists());
+
+        // This line would exceed the limit, so the active log rotates first.
+        logger.info("second-line-pushes-us-over-the-limit");
+        let first_rotated = std::fs::read_to_string(&rotated).unwrap();
+        assert!(first_rotated.contains("first-line"));
+        let active_text = std::fs::read_to_string(&active).unwrap();
+        assert!(active_text.contains("second-line-pushes-us-over-the-limit"));
+        assert!(!active_text.contains("first-line"));
+
+        // A later rollover replaces the previous rotated file instead of
+        // failing or accumulating extra files.
+        logger.info("third-line-pushes-us-over-the-limit-again");
+        let rotated_text = std::fs::read_to_string(&rotated).unwrap();
+        assert!(rotated_text.contains("second-line-pushes-us-over-the-limit"));
+        assert!(!rotated_text.contains("first-line"));
+        assert!(std::fs::read_to_string(&active)
+            .unwrap()
+            .contains("third-line-pushes-us-over-the-limit-again"));
+    }
+
+    #[test]
+    fn rotates_oversized_log_on_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let active = dir.path().join("mixchat-server.log");
+        std::fs::write(&active, "x".repeat(128)).unwrap();
+        let rotated = dir.path().join("mixchat-server.log.1");
+
+        let _logger = Logger::with_max_bytes(dir.path(), 96).unwrap();
+
+        assert!(rotated.exists());
+        assert_eq!(std::fs::metadata(&active).unwrap().len(), 0);
     }
 }
