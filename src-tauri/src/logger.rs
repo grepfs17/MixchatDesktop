@@ -2,11 +2,20 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+const ROTATION_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+
+struct LogFile {
+    file: Option<File>,
+    rotation_retry_after: Option<Instant>,
+    open_error_reported: bool,
+    rotation_error_reported: bool,
+}
 
 pub struct Logger {
-    file: Mutex<Option<File>>,
+    file: Mutex<LogFile>,
     path: PathBuf,
     max_bytes: u64,
 }
@@ -30,7 +39,12 @@ impl Logger {
 
         let file = open_log(&path)?;
         Ok(Self {
-            file: Mutex::new(Some(file)),
+            file: Mutex::new(LogFile {
+                file: Some(file),
+                rotation_retry_after: None,
+                open_error_reported: false,
+                rotation_error_reported: false,
+            }),
             path,
             max_bytes,
         })
@@ -62,28 +76,77 @@ impl Logger {
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
         );
         eprintln!("{line}");
-        if let Ok(mut guard) = self.file.lock() {
-            if let Some(mut file) = guard.take() {
-                let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
-                let incoming = line.len() as u64 + 1;
-                if size > 0 && size.saturating_add(incoming) > self.max_bytes {
-                    drop(file);
-                    if let Err(err) = rotate_log(&self.path) {
-                        eprintln!("[logger] failed to rotate log: {err}");
-                    }
-                    match open_log(&self.path) {
-                        Ok(new_file) => file = new_file,
-                        Err(err) => {
-                            eprintln!("[logger] failed to reopen log: {err}");
-                            return;
-                        }
-                    }
+        if let Ok(mut state) = self.file.lock() {
+            if !self.ensure_open(&mut state) {
+                return;
+            }
+            let incoming = line.len() as u64 + 1;
+            self.maybe_rotate(&mut state, incoming);
+            let Some(file) = state.file.as_mut() else {
+                return;
+            };
+            let _ = writeln!(file, "{line}");
+            let _ = file.flush();
+        }
+    }
+
+    fn ensure_open(&self, state: &mut LogFile) -> bool {
+        if state.file.is_some() {
+            return true;
+        }
+        match open_log(&self.path) {
+            Ok(file) => {
+                state.file = Some(file);
+                state.open_error_reported = false;
+                true
+            }
+            Err(err) => {
+                if !state.open_error_reported {
+                    eprintln!("[logger] failed to open log, will retry: {err}");
+                    state.open_error_reported = true;
                 }
-                let _ = writeln!(file, "{line}");
-                let _ = file.flush();
-                *guard = Some(file);
+                false
             }
         }
+    }
+
+    fn maybe_rotate(&self, state: &mut LogFile, incoming: u64) {
+        let should_rotate = state
+            .file
+            .as_ref()
+            .map(|file| {
+                let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+                size > 0 && size.saturating_add(incoming) > self.max_bytes
+            })
+            .unwrap_or(false);
+        if !should_rotate {
+            return;
+        }
+        if let Some(retry_after) = state.rotation_retry_after {
+            if Instant::now() < retry_after {
+                return;
+            }
+        }
+
+        // Drop our handle before renaming, required on Windows.
+        state.file = None;
+        match rotate_log(&self.path) {
+            Ok(()) => {
+                state.rotation_retry_after = None;
+                state.rotation_error_reported = false;
+            }
+            Err(err) => {
+                if !state.rotation_error_reported {
+                    eprintln!("[logger] failed to rotate log, will retry: {err}");
+                    state.rotation_error_reported = true;
+                }
+                state.rotation_retry_after = Some(Instant::now() + ROTATION_RETRY_INTERVAL);
+            }
+        }
+
+        // Reopen even after a failed rotation so logging continues in the
+        // existing file instead of dropping output until the next restart.
+        let _ = self.ensure_open(state);
     }
 }
 
@@ -95,12 +158,20 @@ fn rotate_log(path: &Path) -> std::io::Result<()> {
     let mut rotated = path.as_os_str().to_os_string();
     rotated.push(".1");
     let rotated = PathBuf::from(rotated);
-    match std::fs::remove_file(&rotated) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => return Err(err),
+
+    // Try an atomic replace first. This preserves the previous .1 if the
+    // rename fails. Platforms whose rename refuses an existing target fall
+    // back to removing .1 first. If that fallback's second rename then fails,
+    // the old .1 is lost, but only after the first attempt proved removing it
+    // was necessary.
+    match std::fs::rename(path, &rotated) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            std::fs::remove_file(&rotated)?;
+            std::fs::rename(path, &rotated)
+        }
+        Err(err) => Err(err),
     }
-    std::fs::rename(path, rotated)
 }
 
 /// Strip credentials from URLs and obvious secrets before a line reaches the
@@ -388,5 +459,65 @@ mod tests {
 
         assert!(rotated.exists());
         assert_eq!(std::fs::metadata(&active).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn retries_open_on_next_write_after_transient_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let logger = Logger::with_max_bytes(dir.path(), 1024).unwrap();
+        let active = dir.path().join("mixchat-server.log");
+
+        // Simulate a failed reopen that left the logger without a handle.
+        {
+            let mut state = logger.file.lock().unwrap();
+            state.file = None;
+        }
+        std::fs::remove_file(&active).unwrap();
+        std::fs::create_dir(&active).unwrap();
+
+        logger.info("dropped-while-unavailable");
+        logger.info("still-unavailable");
+
+        std::fs::remove_dir(&active).unwrap();
+        logger.info("recovered-after-reopen");
+
+        let text = std::fs::read_to_string(&active).unwrap();
+        assert!(text.contains("recovered-after-reopen"));
+        assert!(!text.contains("dropped-while-unavailable"));
+    }
+
+    #[test]
+    fn keeps_append_when_rotation_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let logger = Logger::with_max_bytes(dir.path(), 96).unwrap();
+        let active = dir.path().join("mixchat-server.log");
+        let rotated = dir.path().join("mixchat-server.log.1");
+
+        logger.info("first-line");
+        std::fs::create_dir(&rotated).unwrap();
+
+        logger.info("second-line-pushes-us-over-the-limit");
+        logger.info("third-line-keeps-appending-after-failed-rotation");
+
+        let text = std::fs::read_to_string(&active).unwrap();
+        assert!(text.contains("first-line"));
+        assert!(text.contains("second-line-pushes-us-over-the-limit"));
+        assert!(text.contains("third-line-keeps-appending-after-failed-rotation"));
+        let state = logger.file.lock().unwrap();
+        assert!(state.file.is_some());
+        assert!(state.rotation_retry_after.is_some());
+    }
+
+    #[test]
+    fn rotation_failure_preserves_active_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let active = dir.path().join("mixchat-server.log");
+        let rotated = dir.path().join("mixchat-server.log.1");
+        std::fs::write(&active, "current-log").unwrap();
+        std::fs::create_dir(&rotated).unwrap();
+
+        assert!(rotate_log(&active).is_err());
+        assert_eq!(std::fs::read_to_string(&active).unwrap(), "current-log");
+        assert!(rotated.is_dir());
     }
 }
